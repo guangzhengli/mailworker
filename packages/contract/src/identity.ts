@@ -2,13 +2,6 @@ import { scope, toIso } from "@contract/primitives";
 import type { Account, AgentIdentity, ApiKey, WebhookSubscription } from "@mailworker/core";
 import { z } from "zod";
 
-/**
- * `POST /v1/environments` — a dev, test or production tenant of this project.
- *
- * An environment IS an account, so creating one creates the tenant every other
- * row is scoped by. `mode` is the part that matters: `sandbox` never reaches the
- * network.
- */
 export const createEnvironmentBody = z.strictObject({
   env: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,31}$/, "lowercase alphanumeric with - or _"),
   name: z.string().optional(),
@@ -40,19 +33,6 @@ export function toEnvironmentDto(account: Account): EnvironmentDto {
   };
 }
 
-/**
- * `POST /v1/identities` — declaring an agent and the rope it gets.
- *
- * Every field is a limit, and every one of them is nullable in a way that
- * means something specific:
- *
- *   - `sendAs: null` — may use any address this account owns.
- *   - `recipientAllowlist: null` — unrestricted. `[]` — may send to NOBODY,
- *     which is how an identity is parked without being deleted. Collapsing the
- *     two would turn "parked" into "unrestricted", in the direction that
- *     matters.
- *   - `dailySendQuota: null` — only the account-level limit applies.
- */
 export const createIdentityBody = z.strictObject({
   name: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/, "lowercase alphanumeric with - or _"),
   sendAs: z.string().nullish(),
@@ -94,14 +74,6 @@ export const createKeyBody = z.strictObject({
   expiresAt: z.iso.datetime().optional(),
 });
 
-/**
- * `hash` is not here, and neither is the token.
- *
- * The token appears exactly once, in the response to `POST /v1/keys`, as a
- * field alongside this DTO rather than inside it — so that nothing which
- * serializes a stored key can accidentally include a secret, because a stored
- * key does not have one.
- */
 export const apiKeyDto = z.object({
   id: z.string(),
   name: z.string(),
@@ -131,13 +103,6 @@ export function toApiKeyDto(key: ApiKey): ApiKeyDto {
   };
 }
 
-/**
- * `POST /v1/webhooks`.
- *
- * An empty `events` means every type, including ones added later — right for a
- * debugging subscription, wrong for a production integration. It is a choice
- * rather than an omission, so it is spelled out here.
- */
 export const createWebhookBody = z.strictObject({
   url: z.url(),
   events: z.array(z.string()).optional(),

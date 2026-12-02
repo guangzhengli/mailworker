@@ -9,14 +9,6 @@ import { htmlToText } from "@mime/to-text";
 import type { Attachment, Email, Header, Address as PostalAddress } from "postal-mime";
 import PostalMime from "postal-mime";
 
-/**
- * The real inbound parser: multipart, transfer encodings, RFC 2047 encoded
- * words, attachments, inline images.
- *
- * `core/testing`'s SimpleMimeParser handles single-part messages only and exists
- * so use-case tests do not depend on this package. This is the one that runs in
- * production, and the one that has to survive whatever the internet sends.
- */
 export class PostalMimeParser implements MimeParser {
   constructor(private readonly options: PostalMimeParserOptions = {}) {}
 
@@ -40,16 +32,9 @@ export class PostalMimeParser implements MimeParser {
       cc: addressList(email.cc),
       replyTo: mailboxAddress(email.replyTo?.[0]),
       subject: email.subject ?? "",
-      // An HTML-only message still needs a text body: it is what the preview,
-      // the FTS index, `wait --match` and `wait --text` all read. Deriving it
-      // here means every consumer sees one shape and none of them has to know
-      // whether the sender bothered with a `text/plain` alternative.
       bodyText: emptyToNull(email.text) ?? deriveText(email.html),
       bodyHtml: emptyToNull(email.html),
       inReplyTo: RfcMessageId.tryParse(email.inReplyTo ?? ""),
-      // postal-mime hands back the raw `References` header as ONE string, not a
-      // list. Splitting it here is what keeps ThreadingPolicy working on the
-      // typed form it expects.
       references: RfcMessageId.parseReferences(email.references ?? ""),
       auth: SenderAuth.fromHeader(headers["authentication-results"] ?? null),
       sentAt: parseDate(email.date),
@@ -68,15 +53,6 @@ export interface PostalMimeParserOptions {
   readonly maxNestingDepth?: number;
 }
 
-/**
- * Collapse the header array into a record, keeping the FIRST occurrence.
- *
- * This matters for `Authentication-Results`. Each hop PREPENDS its own, so the
- * first entry belongs to the host that most recently handled the message — for
- * inbound mail that is Cloudflare's MX, the only one whose verdict we have any
- * reason to believe. Taking the last would let a forged header further down the
- * message override the real check.
- */
 function firstOccurrenceOf(headers: readonly Header[]): Record<string, string> {
   const record: Record<string, string> = {};
   for (const header of headers) {
@@ -87,14 +63,6 @@ function firstOccurrenceOf(headers: readonly Header[]): Record<string, string> {
   return record;
 }
 
-/**
- * A display form: `"Alice Smith" <alice@corp.com>`.
- *
- * Deliberately the DECODED form, not the literal header bytes: a real subject or
- * display name arrives RFC 2047 encoded (`=?UTF-8?B?…?=`), and storing that
- * would make every consumer decode it again. Byte-exact fidelity is not lost —
- * the untouched original is in R2 under the message's `rawKey`.
- */
 function renderAddress(address: PostalAddress | undefined): string {
   if (address === undefined) return "";
   if (address.address === undefined) {

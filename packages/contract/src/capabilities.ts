@@ -2,13 +2,6 @@ import { agentIdentityDto } from "@contract/identity";
 import { scope } from "@contract/primitives";
 import { z } from "zod";
 
-/**
- * `GET /v1/capabilities` — what this credential can safely attempt here.
- *
- * This is intentionally a description, not an authorization token. Every
- * operation still checks its scope and policy at execution time; the endpoint
- * exists so an agent can plan without learning those boundaries by failing.
- */
 export const capabilitiesDto = z.object({
   apiVersion: z.literal("v1"),
   serverTime: z.iso.datetime(),

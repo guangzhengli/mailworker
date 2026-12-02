@@ -19,19 +19,6 @@ const localPart = z
     "Must be lowercase alphanumeric, optionally with dashes, dots or underscores.",
   );
 
-/**
- * `POST /v1/inboxes`.
- *
- * The wire spells it `ttl` and `identity`; the use case wants `ttlMs` and
- * `identityName`. Translating here rather than renaming either side keeps the
- * public contract readable to whoever is typing curl and keeps the use case
- * signature honest about units.
- *
- * Note what this does NOT check: that `address`, `localPart` and `prefix` are
- * mutually exclusive, or that the address is one we serve. Those are rules, and
- * rules live in the domain — this layer only decides what JSON we are willing to
- * unpack. One definition of each question, in the layer that owns it.
- */
 export const createInboxBody = z
   .strictObject({
     /** Full address. Mutually exclusive with `localPart` and `prefix`. */
@@ -79,12 +66,6 @@ export const listInboxesQuery = pageQuery.extend({
   kind: z.enum(["ephemeral", "persistent"]).optional(),
   domain: z.string().optional(),
   muted: queryBool.optional(),
-  /**
-   * Expired inboxes are hidden by default, because an agent listing inboxes
-   * wants the ones it can still use. The dashboard asks for them, since "my
-   * address stopped working" is answered by seeing the expiry, not by the
-   * address having vanished.
-   */
   includeExpired: queryBool.optional(),
 });
 
@@ -107,12 +88,6 @@ export const inboxDto = z.object({
 
 export type InboxDto = z.infer<typeof inboxDto>;
 
-/**
- * `accountId` is deliberately absent. The caller's credential already determines
- * it, so returning it tells them nothing they can act on while adding a tenant
- * identifier to every log line and screenshot. `deletedAt` is absent for a
- * simpler reason: a deleted inbox is never in a response.
- */
 export function toInboxDto(inbox: Inbox): InboxDto {
   return {
     id: inbox.id,

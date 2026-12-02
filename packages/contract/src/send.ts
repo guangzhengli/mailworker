@@ -33,19 +33,6 @@ export const deliveryEventType = z.enum([
   "complained",
 ]);
 
-/**
- * One attachment on the wire, with `content` base64-encoded.
- *
- * Base64 rather than multipart because the request is JSON everywhere else and
- * an agent building one by hand should not have to switch encodings to attach a
- * file. The charset check is worth doing here rather than at decode time: it is
- * the difference between a 400 naming the field and a failed `atob` inside a
- * queue consumer twenty seconds later, where nobody is listening.
- *
- * The SIZE, unlike the shape, is not checked here — `Attachment.enforceMessageSize`
- * owns it, because the limit is a property of Cloudflare's sending API rather
- * than of this schema, and it applies to the bodies and the attachments together.
- */
 export const attachmentInput = z
   .strictObject({
     filename: z.string().min(1).max(255),
@@ -63,15 +50,6 @@ export const attachmentInput = z
     }),
   );
 
-/**
- * Caller-defined key/value pairs, echoed on the delivery and on every webhook
- * event about it.
- *
- * Capped in count and length because this is stored on the row that every list
- * query reads, and because an unbounded map on an audit record is somewhere to
- * put a whole message body — which would then be exempt from the retention that
- * governs message bodies.
- */
 export const metadataInput = z
   .record(z.string().min(1).max(64), z.string().max(512))
   .refine((value) => Object.keys(value).length <= 20, {
@@ -81,13 +59,6 @@ export const metadataInput = z
 /** Shared validation for the body field and the `Idempotency-Key` header. */
 export const idempotencyKey = z.string().min(1).max(255);
 
-/**
- * `POST /v1/send`.
- *
- * The recipient caps are Cloudflare's (50 across to + cc + bcc)
- * and the domain enforces the total; capping each list here just stops an
- * obviously oversized request before it reaches a policy gate.
- */
 export const sendBody = z
   .strictObject({
     from: emailAddress,
@@ -102,17 +73,7 @@ export const sendBody = z
     headers: z.record(z.string().min(1), z.string()).optional(),
     attachments: z.array(attachmentInput).max(SENDING_LIMITS.MAX_ATTACHMENTS).optional(),
     metadata: metadataInput.optional(),
-    /**
-     * Also accepted as the `Idempotency-Key` header, which wins when both are
-     * present. The header suits a proxy or an SDK retry wrapper; the body field
-     * suits whoever is building the request by hand.
-     */
     idempotencyKey: idempotencyKey.optional(),
-    /**
-     * True when a machine, not a human, triggered this. Feeds the loop breaker
-     * and sets `Auto-Submitted`, so honesty here is what keeps two agents from
-     * mailing each other until the quota is gone.
-     */
     automated: z.boolean().optional(),
   })
   .transform(
@@ -177,15 +138,6 @@ export function toDeliveryDto(delivery: Delivery): DeliveryDto {
   };
 }
 
-/**
- * One line of the delivery timeline.
- *
- * `raw` is the provider's own payload, kept verbatim. It is on the wire on
- * purpose: when a message bounces for a reason our mapping did not anticipate,
- * the SMTP response the receiving host actually gave is the only thing that
- * answers why, and making someone open a database to read it would defeat the
- * point of having a timeline at all.
- */
 export const deliveryEventDto = z.object({
   id: z.string(),
   eventId: z.string().nullable(),
@@ -226,12 +178,6 @@ export function toDeliveryEventDto(event: DeliveryEvent): DeliveryEventDto {
   };
 }
 
-/**
- * `GET /v1/send/:id` — the record plus everything the provider has since said
- * about it, oldest first. This is the half of "did my email arrive" that the
- * send response itself cannot answer, because at send time nothing has happened
- * yet.
- */
 export const deliveryTimelineDto = z.object({
   delivery: deliveryDto,
   events: z.array(deliveryEventDto),
@@ -239,12 +185,6 @@ export const deliveryTimelineDto = z.object({
 
 export type DeliveryTimelineDto = z.infer<typeof deliveryTimelineDto>;
 
-/**
- * `duplicate` is a success, not a failure: the idempotency key matched an
- * earlier submission and this is that submission, unsent a second time. A
- * caller retrying after a timeout wants exactly this, and wants to be able to
- * tell it apart from having sent twice.
- */
 export const sendResponse = z.discriminatedUnion("outcome", [
   z.object({ outcome: z.literal("queued"), delivery: deliveryDto }),
   z.object({ outcome: z.literal("pending_approval"), delivery: deliveryDto }),
@@ -253,28 +193,10 @@ export const sendResponse = z.discriminatedUnion("outcome", [
 
 export type SendResponse = z.infer<typeof sendResponse>;
 
-/**
- * `POST /v1/send/batch` — up to 100 messages, each judged on its own.
- *
- * A flat array rather than `{ messages: [...] }` would have been shorter, but an
- * object leaves room to add batch-wide options later without a second endpoint.
- */
 export const sendBatchBody = z.strictObject({
   messages: z.array(sendBody).min(1).max(SENDING_LIMITS.MAX_BATCH),
 });
 
-/**
- * One result per submitted message, in submission order.
- *
- * `index` is redundant with the array position and is on the wire anyway: it
- * survives a client that filters or sorts the array, which is the first thing
- * anyone does with a batch result they intend to retry.
- *
- * Note that `error` here is a per-message verdict, not a failed request. The
- * response is 207: some of these were accepted. A caller that treats any non-2xx
- * as "nothing was sent" would be wrong about the other 99, so the status code
- * has to say "mixed" out loud.
- */
 export const sendBatchItem = z.discriminatedUnion("outcome", [
   z.object({ index: z.number().int(), outcome: z.literal("queued"), delivery: deliveryDto }),
   z.object({

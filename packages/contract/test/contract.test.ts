@@ -17,16 +17,6 @@ import { Delivery, Message, Ulid } from "@mailworker/core";
 import { createHarness, rawEmail, TEST_DOMAIN } from "@mailworker/core/testing";
 import { beforeAll, describe, expect, it } from "vitest";
 
-/**
- * These are the tests that matter in this package.
- *
- * A DTO schema and the function that produces it are two descriptions of one
- * thing, and nothing stops them drifting — add a field to the mapper, forget the
- * schema, and the SDK silently parses it away. So every codec is fed a domain
- * object the system genuinely produced (via the real ingest use case, not a
- * hand-written literal) and the result is parsed back through its own schema.
- */
-
 let message: Message;
 let harness: ReturnType<typeof createHarness>;
 
@@ -106,9 +96,6 @@ describe("bodyHtml fails closed", () => {
   });
 
   it("returns null when no sanitizer is supplied", () => {
-    // The point: forgetting to wire the sanitizer costs a missing preview,
-    // which someone notices — not attacker-authored markup in a dashboard,
-    // which nobody notices until it matters.
     expect(toMessageDto(withHtml()).bodyHtml).toBeNull();
   });
 

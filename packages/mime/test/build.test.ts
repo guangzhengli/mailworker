@@ -73,9 +73,6 @@ describe("Rfc5322Builder", () => {
         attachments: [file()],
       });
 
-      // The ordering IS the assertion. Inverted — alternative on the outside —
-      // a client that picks the HTML branch discards the attachments along with
-      // the plain-text branch it did not choose.
       expect(raw.indexOf("multipart/mixed")).toBeLessThan(raw.indexOf("multipart/alternative"));
     });
 
@@ -92,9 +89,6 @@ describe("Rfc5322Builder", () => {
     });
 
     it("round-trips binary content byte for byte", async () => {
-      // Every byte value, including the ones that are not valid UTF-8 and the
-      // ones a 7bit transfer encoding would mangle. This is what forces base64
-      // on attachment parts unconditionally.
       const content = new Uint8Array(256).map((_, i) => i);
       const raw = await builder.build(
         spec({
@@ -131,9 +125,6 @@ describe("Rfc5322Builder", () => {
       const raw = await builder.build(spec({ attachments: [file({ filename: "报告.csv" })] }));
       const text = new TextDecoder().decode(raw);
 
-      // RFC 2231, not an RFC 2047 encoded-word: the latter is not legal inside
-      // the quoted-string a filename lives in, and clients that follow the spec
-      // hand the user a file literally named `=?UTF-8?B?...?=`.
       expect(text).toContain("filename*=UTF-8''");
       expect(text).not.toContain("=?UTF-8?B?5oql5ZGKLmNzdg==?=");
 

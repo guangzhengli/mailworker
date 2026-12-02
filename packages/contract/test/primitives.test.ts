@@ -3,9 +3,6 @@ import { describe, expect, it } from "vitest";
 
 describe("domain scalars", () => {
   it("normalizes through the domain's own parser, not a second grammar", () => {
-    // Lowercasing the domain but NOT the local part is a rule that lives in
-    // EmailAddress. Seeing it here proves this schema delegates rather than
-    // reimplementing — which is the whole reason it is a transform.
     expect(emailAddress.parse("Alice@Example.COM")).toBe("Alice@example.com");
     expect(ulid.parse("01jzzzzzzzzzzzzzzzzzzzzzzz")).toBe("01JZZZZZZZZZZZZZZZZZZZZZZZ");
   });

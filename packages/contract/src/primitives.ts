@@ -8,19 +8,6 @@ import {
 } from "@mailworker/core";
 import { z } from "zod";
 
-/**
- * Scalars, defined once.
- *
- * These wrap the domain's own parsers rather than restating their rules in zod.
- * A second address grammar here would be a second answer to "is this valid",
- * and the two would drift the first time someone fixed one of them. The domain
- * decides what an address is; this layer decides what JSON we accept, and hands
- * the string over.
- *
- * The pleasant side effect is that a parsed request comes out already branded —
- * `EmailAddress`, `Ulid` — so a use case does not re-parse what the HTTP layer
- * just validated.
- */
 function domainScalar<T>(parse: (input: string) => T, label: string) {
   return z.string().transform((value, ctx): T => {
     try {
@@ -63,14 +50,6 @@ const DURATION_UNIT_MS: Readonly<Record<string, number>> = {
   d: 86_400_000,
 };
 
-/**
- * A span of time, as either milliseconds or `10m` / `1h` / `36h`.
- *
- * Both forms exist because both callers are real: an SDK passes a number it
- * computed, and a human types `--ttl 10m` and should not have to reach for a
- * calculator. Parsing lives here so the CLI and the API cannot disagree about
- * what `1d` means.
- */
 export const durationMs = z
   .union([z.number().int().positive(), z.string()])
   .transform((value, ctx): number => {
@@ -116,12 +95,6 @@ export interface PageDto<T> {
   readonly cursor: string | null;
 }
 
-/**
- * Query strings carry `?seen=true`, not a boolean. Accepts the spellings people
- * and shells actually produce, and rejects the rest rather than treating any
- * non-empty string as true — `?seen=false` silently meaning "seen" would be a
- * nasty way to lose a bug report.
- */
 export const queryBool = z.stringbool();
 
 /** Dates cross the wire as ISO 8601 in UTC, always. */

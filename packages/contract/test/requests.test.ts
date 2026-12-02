@@ -9,13 +9,6 @@ import {
 import { sendBody } from "@contract/send";
 import { describe, expect, it } from "vitest";
 
-/**
- * Request schemas exist to hand a use case something it can run without a second
- * parse. So these assert the SHAPE HANDED ON, not merely that validation passed:
- * the wire names, the units, and — because `exactOptionalPropertyTypes` is on —
- * that an absent field is an absent key rather than an explicit `undefined`.
- */
-
 describe("createInboxBody", () => {
   it("translates wire names into the use case's", () => {
     expect(createInboxBody.parse({ prefix: "agent", ttl: "10m", identity: "ci-bot" })).toEqual({

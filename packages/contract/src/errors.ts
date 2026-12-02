@@ -2,23 +2,6 @@ import type { DomainErrorCode } from "@mailworker/core";
 import { isDomainError } from "@mailworker/core";
 import { z } from "zod";
 
-/**
- * The error contract, in one table, for three consumers.
- *
- * An agent branches on `code` and on the process exit status; a human reads the
- * message; the dashboard reads the HTTP status. Deriving all three from one
- * table is what stops them disagreeing about whether a quota rejection is a
- * client error or a server one.
- *
- * A code is a permanent promise. Once released it never changes meaning and
- * never disappears — add a new one instead.
- */
-
-/**
- * Codes that exist only at the HTTP boundary. Everything else comes from
- * `DomainErrorCode`: the domain names the failures it can actually produce, and
- * these cover the ones it never sees because they happen before or beneath it.
- */
 const TRANSPORT_ONLY_CODES = [
   "not_found",
   "method_not_allowed",
@@ -60,15 +43,6 @@ export const ERROR_CODES = [
 
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
-/**
- * The wire enum and the domain enum must stay in lockstep, so tsc checks both
- * directions rather than a reviewer doing it.
- *
- * Add a `DomainErrorCode` without listing it here and the first line fails; put
- * a code on the wire that is neither a domain code nor a declared transport code
- * and the second one does. Either way the failure lands at build time, not on
- * the agent that was branching on the code that quietly stopped being sent.
- */
 type AssertTrue<T extends true> = T;
 type _EveryDomainCodeIsOnTheWire = AssertTrue<
   [Exclude<DomainErrorCode, ErrorCode>] extends [never] ? true : false
@@ -112,20 +86,11 @@ const HTTP_STATUS: Readonly<Record<ErrorCode, number>> = {
   unroutable_address: 422,
 
   invalid_state_transition: 409,
-  // The three policy rejections are 403: the request was well-formed and
-  // authenticated, and we are refusing it anyway. Retrying it unchanged will
-  // fail the same way, which 4xx-not-429 is exactly how a client learns.
   send_rejected: 403,
   loop_detected: 403,
   suppressed_recipient: 403,
   quota_exceeded: 429,
-  // The ordinary approval path is not an error at all — `POST /v1/send` answers
-  // 202 with `status: "pending_approval"`. This code is for acting on a message
-  // that is still waiting for a human.
   approval_required: 409,
-  // 413 rather than 400: the request was valid in every way except that there
-  // was too much of it, and that is the one thing a caller can act on without
-  // re-reading the schema.
   message_too_large: 413,
 
   unauthorized: 401,
@@ -143,17 +108,6 @@ const HTTP_STATUS: Readonly<Record<ErrorCode, number>> = {
   upstream_error: 502,
 };
 
-/**
- * Process exit codes. The point of these is that a shell script
- * or an agent can branch without parsing prose:
- *
- * ```sh
- * mailworker wait --inbox "$id" --text || case $? in
- *   4) echo "no mail yet" ;;
- *   3) echo "bad credentials" ;;
- * esac
- * ```
- */
 export const ExitCode = {
   OK: 0,
   ERROR: 1,
@@ -218,14 +172,6 @@ export function exitCodeFor(code: ErrorCode): ExitCode {
   return EXIT_CODE[code];
 }
 
-/**
- * Any thrown value to the wire shape.
- *
- * Unrecognised throws collapse to `internal_error` with a fixed message. That is
- * deliberate: an exception's message can carry a query fragment, a key prefix or
- * a recipient list, and this is the one function standing between all of them
- * and an HTTP response body.
- */
 export function toErrorResponse(error: unknown): ErrorResponse {
   if (isDomainError(error)) {
     const details = { ...error.details };

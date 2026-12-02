@@ -1,25 +1,5 @@
 import { decodeEntities, RAW_TEXT, readTag, skipRawText } from "@mime/sanitize";
 
-/**
- * A plain-text rendering of an HTML body, for messages that ship no text part.
- *
- * Not cosmetic. `bodyText` is what three things read: the list preview, the FTS5
- * index, and `wait --match` — and it is what a caller reading the body gets when
- * the sender shipped no text part. Without this, an HTML-only message would
- * store a null text body: unsearchable, unpreviewable, and empty on `--text`
- * despite the words being right there in the markup. Plenty of senders ship HTML
- * with no `text/plain` alternative, so this is the common case, not the edge.
- *
- * Deliberately NOT a dependency. `html-to-text` is 180 KB and pulls in
- * htmlparser2 + deepmerge-ts for another 480 KB; against a Worker bundle budget
- * that is a lot to pay for "strip the tags, keep the line breaks". The
- * tokenizer next door already walks tags correctly — including the raw-text
- * elements whose CONTENT must go, which is the part a regex gets wrong — so
- * this is the same walk with a different emitter.
- *
- * What it does NOT try to be: a renderer. No table layout, no list bullets, no
- * link footnotes. Every consumer wants searchable, matchable words.
- */
 export function htmlToText(input: string): string {
   const out: string[] = [];
   let i = 0;
@@ -50,9 +30,6 @@ export function htmlToText(input: string): string {
       continue;
     }
 
-    // `<style>` and `<script>` bodies are not prose. Emitting them would put CSS
-    // selectors and minified JavaScript into the search index and into whatever
-    // reads the body, burying the words a human actually received.
     if (RAW_TEXT.has(tag.name)) {
       i = tag.closing ? tag.end : skipRawText(input, tag.end, tag.name);
       continue;
@@ -101,13 +78,6 @@ const BLOCK = new Set([
   "ul",
 ]);
 
-/**
- * One line per block, no blank lines, no source indentation.
- *
- * `</p><p>` emits two breaks and nested blocks emit more; none of that carries
- * information for the three consumers (preview, FTS, `--match`),
- * and a 160-character preview made mostly of newlines is worse than useless.
- */
 function collapse(value: string): string {
   return value
     .replace(/[^\S\n]+/g, " ")

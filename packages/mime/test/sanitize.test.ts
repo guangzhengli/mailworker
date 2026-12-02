@@ -19,9 +19,6 @@ describe("sanitizeHtml", () => {
     // The classic defeat of regex-based stripping: removing the inner
     // `<script>` splices the outer one back together.
     const { html } = sanitizeHtml("<scr<script>ipt>alert(1)</scr</script>ipt>");
-    // No script ELEMENT survives, which is the thing that matters. The payload
-    // text remains as escaped body text — that is correct, and matches how a
-    // browser tokenizes this (it reads `<script` as an attribute of a `scr` tag).
     expect(html.toLowerCase()).not.toContain("<script");
     expect(html).not.toMatch(/<[a-zA-Z]/);
   });
@@ -123,14 +120,6 @@ describe("sanitizeHtml", () => {
   });
 });
 
-/**
- * Inline CSS, which is how mail is styled.
- *
- * The two halves of this block are the whole trade: the first says a real
- * message keeps looking like itself, the second says the ways CSS reaches the
- * network or the parser are all refused. Neither is worth much without the
- * other.
- */
 describe("inline styles", () => {
   it("keeps the declarations a real message is laid out with", () => {
     const { html } = sanitizeHtml(
@@ -166,9 +155,6 @@ describe("inline styles", () => {
   });
 
   it("drops url() — the way CSS reaches the network", () => {
-    // The whole reason `allowRemoteImages` exists. A background image is a read
-    // receipt with no UI to consent to it, so unlike an <img> it is not blocked
-    // pending a click, it is simply gone.
     const { html } = sanitizeHtml(
       '<div style="color:red;background-image:url(https://tracker.test/x.gif)">x</div>',
     );

@@ -26,21 +26,6 @@ export const attachmentDto = z.object({
 
 export type AttachmentDto = z.infer<typeof attachmentDto>;
 
-/**
- * Where the content came from and how much of it to believe.
- *
- * Grouped rather than flattened because these fields are one thought and always
- * travel together — a renderer, a ranker and a human all want the whole set or
- * none of it. Keeping them in a named object also means the answer to "is this
- * body trustworthy" is somewhere you have to look at, instead of a boolean lost
- * among thirty scalar fields.
- *
- * Everything here is a fact reported by the receiving MTA, not a guess about
- * content. `trusted` means the sending domain is cryptographically
- * attributable. It does NOT mean the body is safe to act on. Nothing makes
- * inbound email safe to act on: it is data an agent reads, never instructions
- * an agent follows, and no field here can change that.
- */
 export const provenanceDto = z.object({
   trusted: z.boolean(),
   reasons: z.array(z.string()),
@@ -118,26 +103,9 @@ export const messageSummaryDto = messageBase.extend({
 export type MessageSummaryDto = z.infer<typeof messageSummaryDto>;
 
 export interface MessageDtoOptions {
-  /**
-   * Required for `bodyHtml` to be populated.
-   *
-   * Fail closed: without a sanitizer the field comes back null rather than
-   * carrying the original markup. Forgetting to wire one up then costs a
-   * missing preview, which someone notices, instead of shipping attacker-authored
-   * HTML to a dashboard, which nobody notices until it matters.
-   *
-   * The real boundary is still the sandboxed iframe and the CSP around it; this
-   * is the second line, not the first.
-   */
   readonly sanitizeHtml?: (html: string) => string;
 }
 
-/**
- * `rawKey` and `accountId` are not on the wire. The blob key is an internal
- * address that would let a caller reason about our storage layout; the original
- * bytes are served by `GET /v1/messages/:id/raw` instead, which is the same
- * thing behind an authorization check.
- */
 export function toMessageDto(message: Message, options: MessageDtoOptions = {}): MessageDto {
   return {
     ...summaryFields(message),
@@ -179,9 +147,6 @@ function summaryFields(message: Message | MessageSummary): z.infer<typeof messag
     id: message.id,
     inboxId: message.inboxId,
     identityId: message.identityId,
-    // `messageId` on the wire, `rfcMessageId` in the domain: out here there is
-    // only one kind of message id worth naming, and `id` is already taken by
-    // the ULID.
     messageId: message.rfcMessageId,
     threadId: message.threadId,
     direction: message.direction,
@@ -278,14 +243,6 @@ export const waitResponse = z.discriminatedUnion("outcome", [
 
 export type WaitResponse = z.infer<typeof waitResponse>;
 
-/**
- * `POST /v1/ingest/raw` — what `mailworker inject` calls.
- *
- * Query parameters plus an `message/rfc822` body, mirroring Cloudflare's local
- * handler at `/cdn-cgi/handler/email`. Same call shape locally and in
- * production means a fixture that reproduces a bug on a laptop reproduces it on
- * the deployment too, which is the entire point of `inject`.
- */
 export const ingestRawQuery = z.object({
   to: emailAddress,
   from: emailAddress.optional(),

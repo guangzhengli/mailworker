@@ -12,9 +12,6 @@ import { z } from "zod";
 
 describe("error code table", () => {
   it("answers for every code", () => {
-    // The Record<ErrorCode, …> literals are exhaustive by type, so this only
-    // fires on a bad merge that reintroduces a duplicate key — but that is
-    // exactly the failure a type check cannot see.
     for (const code of ERROR_CODES) {
       expect(httpStatusFor(code), code).toBeGreaterThanOrEqual(400);
       expect(Object.values(ExitCode)).toContain(exitCodeFor(code));
@@ -73,9 +70,6 @@ describe("toErrorResponse", () => {
   });
 
   it("redacts anything it does not recognise", () => {
-    // An exception message can carry a recipient list, a key prefix or a SQL
-    // fragment. This function is the only thing between all of them and a
-    // response body, so an unknown throw must collapse to a fixed string.
     const response = toErrorResponse(
       new Error("D1_ERROR: near 'mw_live_8fa2c1': syntax error at alice@corp.com"),
     );

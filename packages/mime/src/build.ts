@@ -1,18 +1,6 @@
 import type { BuildMimeSpec, MimeBuilder, OutboundAttachment } from "@mailworker/core";
 import { RfcMessageId } from "@mailworker/core";
 
-/**
- * Builds RFC 5322 bytes.
- *
- * Note what this is NOT for: sending. Cloudflare's Email Sending binding takes a
- * structured object (`env.EMAIL.send({ from, to, subject, html })`) and the raw
- * MIME form is legacy, so the transport never needs this.
- *
- * Its one real job is archiving OUR OWN sent copy as `.eml` in R2, so that
- * `mailworker get --raw` and `mailworker inject` behave identically for inbound
- * and delivery messages. Without it, half the mailbox would have no raw form and
- * the fixture-replay loop would only work in one direction.
- */
 export class Rfc5322Builder implements MimeBuilder {
   async build(spec: BuildMimeSpec): Promise<Uint8Array> {
     const hasText = spec.text !== null && spec.text !== "";
@@ -41,24 +29,12 @@ export class Rfc5322Builder implements MimeBuilder {
       headers.push(foldHeader(key, encodeHeaderValue(value)));
     }
 
-    // The body, as the lines that would follow a `Content-Type` describing it.
-    // Extracted because attachments need it nested one level down rather than at
-    // the top of the message.
     const body = bodyLines(spec, hasText, hasHtml);
 
     if (spec.attachments.length === 0) {
       return encodeLines([...headers, ...body.header, "", ...body.lines, ""]);
     }
 
-    /**
-     * `multipart/mixed` wrapping the body and one part per attachment.
-     *
-     * The nesting matters and is the part that clients disagree about if you get
-     * it wrong: a message with both bodies AND attachments is `mixed` at the top
-     * with an `alternative` INSIDE it, never the other way round. Inverted, a
-     * client that picks the HTML alternative would drop the attachments along
-     * with the plain-text branch it discarded.
-     */
     const outer = multipartBoundary(`${spec.messageId}mixed`);
     return encodeLines([
       ...headers,
@@ -115,11 +91,6 @@ function bodyLines(
   };
 }
 
-/**
- * One attachment part. Always base64: an attachment is arbitrary bytes, and
- * guessing that a `text/csv` is safe as 7bit is how a file with a 1000-column
- * row silently arrives truncated.
- */
 function attachmentPart(attachment: OutboundAttachment): string[] {
   const disposition =
     attachment.inline && attachment.contentId !== null ? "inline" : "attachment";
@@ -135,19 +106,6 @@ function attachmentPart(attachment: OutboundAttachment): string[] {
   ];
 }
 
-/**
- * A header parameter value, RFC 2231 when it needs to be.
- *
- * NOT `encodeHeaderValue`. RFC 2047 encoded-words are forbidden inside a
- * quoted-string (RFC 2047 §5), which is exactly where a filename lives, and
- * although most clients decode one there anyway, "most clients" is how you end
- * up with `=?UTF-8?B?5oql5ZGKLmNzdg==?=` as the literal name on someone's disk.
- * RFC 2231's `filename*=UTF-8''…` is the form that is actually specified for
- * this position.
- *
- * ASCII names take the plain quoted form, because RFC 2231 is the newer syntax
- * and there is no reason to make an ancient client work for `report.csv`.
- */
 function encodeParameter(key: string, value: string): string {
   if (isAscii(new TextEncoder().encode(value)) && !/["\\]/.test(value)) {
     return `${key}="${value}"`;
@@ -187,13 +145,6 @@ function bodyPart(contentType: string, body: string): string[] {
   ];
 }
 
-/**
- * ASCII bodies go out as-is; anything else is base64.
- *
- * Base64 rather than quoted-printable because it is unambiguous for CJK text —
- * quoted-printable would escape most of a Chinese message byte by byte, tripling
- * its size and reading as line noise in any client that mishandles it.
- */
 function encodeBody(body: string): { encoding: string; lines: string[] } {
   const bytes = new TextEncoder().encode(body);
   if (isAscii(bytes) && !hasOverlongLine(body)) {
@@ -214,14 +165,6 @@ function hasOverlongLine(body: string): boolean {
   return body.split(/\r?\n/).some((line) => line.length > 998);
 }
 
-/**
- * RFC 2047 encoded-word for a header value containing non-ASCII.
- *
- * The subtle requirement: an encoded word may not exceed 75 characters, and a
- * multi-byte character must never be split across two words — a Chinese subject
- * that gets chopped mid-codepoint renders as mojibake in every client. So the
- * split happens over CODE POINTS while measuring encoded length, not over bytes.
- */
 export function encodeHeaderValue(value: string): string {
   if (isAscii(new TextEncoder().encode(value))) return value;
 
