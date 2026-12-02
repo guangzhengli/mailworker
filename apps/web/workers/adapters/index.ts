@@ -1,17 +1,3 @@
-/**
- * DRIVEN adapters: Cloudflare implementations of the ports `@mailworker/core`
- * declares. These are things the application calls out to.
- *
- * The DRIVING side — the HTTP routes, the `email()` handler, the `queue()`
- * consumer, all the things that call INTO the application — are siblings of
- * this directory, not neighbours inside it. Mixing the two is how "where does a
- * request enter" stops being answerable by reading the file tree.
- *
- * Flat within, with a `d1-` / `r2-` prefix instead of a folder per technology:
- * the prefix already answers "which service is this". Nothing here decides
- * anything; if a rule needs changing it belongs in `core`.
- */
-
 export type { Db } from "@web/workers/adapters/d1";
 export { createDb, toDate, toIsoText } from "@web/workers/adapters/d1";
 export { D1Accounts } from "@web/workers/adapters/d1-accounts";

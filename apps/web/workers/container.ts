@@ -42,21 +42,6 @@ import {
 } from "@web/workers/adapters";
 import { DurableWaiter } from "@web/workers/waiter";
 
-/**
- * The composition root: the one place that knows both what a port is and which
- * Cloudflare service implements it.
- *
- * Everything above this line takes its dependencies as arguments, which is what
- * lets the entire domain and application be tested without workerd. Everything
- * below it is a binding. Keeping the seam to a single file means "what does
- * this deployment consist of" is a page of reading rather than a search.
- *
- * Built per request rather than cached in a module global. The adapters are
- * cheap — a drizzle client over a binding, three classes with no state — and a
- * module-level cache in a Worker is shared across every request an isolate
- * serves, which is precisely the shape that leaks one caller's data into
- * another's response the day someone stores a `Caller` on an adapter.
- */
 export interface Container {
   readonly services: Services;
   /** Cross-aggregate, read-only projections used only by the human control plane. */
@@ -87,10 +72,6 @@ export function createContainer(env: Env): Container {
   const accounts = new D1Accounts(db);
   const identities = new D1Identities(db);
 
-  // `wrangler types` marks every declared binding as present, which is true of
-  // a deployment and false of the test environment, where neither is bound.
-  // Widening here rather than casting at the use site keeps the optionality
-  // stated once, in the place that knows why.
   const sendEmail: SendEmail | undefined = env.SEND_EMAIL;
   const dispatch: Queue<QueuedDispatch> | undefined = env.DISPATCH_QUEUE;
   const webhookQueue: Queue<QueuedEvent> | undefined = env.WEBHOOK_QUEUE;
@@ -127,14 +108,6 @@ export function createContainer(env: Env): Container {
 
     loopback,
 
-    // Both optional, and for the same reason: Email Routing is free while
-    // Email Sending needs Workers Paid, so "can receive, cannot send" is a real
-    // deployment rather than a broken one. Each missing binding degrades one
-    // capability with an explanation instead of failing the whole Worker at
-    // startup, where nobody would see it.
-    //
-    // A sandbox environment needs neither: it reaches `SandboxTransport`, which
-    // is why development works on a Free plan with no verified domain.
     transport: new ModeAwareTransport(
       sendEmail === undefined
         ? new UnconfiguredTransport()

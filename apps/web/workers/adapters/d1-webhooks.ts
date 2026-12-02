@@ -50,20 +50,12 @@ export class D1Webhooks implements WebhookRepository {
   }
 }
 
-/**
- * `accountId` comes from the caller, never from the entity. Same rule as every
- * other adapter here: a row cannot be written into the wrong account even if
- * the object handed in carries a stale one.
- */
 function toRow(ctx: Caller, subscription: WebhookSubscription): WebhookRow {
   return {
     id: subscription.id,
     accountId: ctx.accountId,
     url: subscription.url,
     secret: subscription.secret,
-    // A JSON column rather than a join table: the list is short, always read
-    // whole, and never queried by element. A `webhook_events` table would be
-    // three more statements per write to answer a question nobody asks.
     events: [...subscription.events],
     enabled: subscription.enabled,
     createdAt: toIsoText(subscription.createdAt),

@@ -10,15 +10,6 @@ import {
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 
-/**
- * The D1 schema. `drizzle-kit generate` turns this into `migrations/`; nothing
- * hand-edits those except the FTS5 migration, which drizzle cannot model.
- *
- * `account_id` is on every table and first in every composite index. An account
- * is an environment, so that column is also what keeps a
- * development send from ever seeing production data.
- */
-
 const id = () => text("id").primaryKey();
 const accountId = () => text("account_id").notNull();
 const timestamp = (name: string) => text(name);
@@ -40,11 +31,6 @@ export const accounts = sqliteTable(
   (t) => [uniqueIndex("uq_accounts_project_env").on(t.projectId, t.env)],
 );
 
-/**
- * `catchall_mode` is what lets the product run on ONE Cloudflare routing rule:
- * address ownership resolves here rather than by a rule per address against a
- * ceiling of 200 per domain.
- */
 export const domains = sqliteTable(
   "domains",
   {
@@ -142,11 +128,6 @@ export const messages = sqliteTable(
     listId: text("list_id"),
     listUnsubscribe: text("list_unsubscribe", { mode: "json" }).$type<Unsubscribe>(),
 
-    /**
-     * The `Date` header. DISPLAY ONLY — never sort by it. A message whose `Date`
-     * is three years old arriving today would insert mid-sequence and invalidate
-     * every cached cursor. `id` is the arrival order.
-     */
     sentAt: timestamp("sent_at"),
     receivedAt: timestamp("received_at").notNull(),
   },
@@ -159,10 +140,6 @@ export const messages = sqliteTable(
       t.envelopeRecipient,
       t.rfcMessageId,
     ),
-    // During a rolling deploy an older Worker omits `envelope_recipient`.
-    // Legacy rows remain unique until migration triggers can reconstruct a
-    // direct inbox + tag; using tag alone would corrupt catch-all fan-out where
-    // `foo+x@` and `bar+x@` legitimately share both inbox and tag.
     uniqueIndex("uq_messages_route_compat").on(
       t.accountId,
       t.inboxId,
@@ -295,11 +272,6 @@ export const deliveries = sqliteTable(
   ],
 );
 
-/**
- * Transactional hand-off between D1 and Queues. A row is written atomically
- * with every newly queued delivery and retained until provider handoff and local
- * message archival have both completed.
- */
 export const dispatchOutbox = sqliteTable(
   "dispatch_outbox",
   {
@@ -313,11 +285,6 @@ export const dispatchOutbox = sqliteTable(
   ],
 );
 
-/**
- * Append-only. Rows land here even when they cannot be matched to a send or
- * applied to its state: an unmatched event is still a fact about what the
- * provider said.
- */
 export const deliveryEvents = sqliteTable(
   "delivery_events",
   {

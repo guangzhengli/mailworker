@@ -5,11 +5,6 @@ import type { AccountRow } from "@web/workers/adapters/schema";
 import { accounts } from "@web/workers/adapters/schema";
 import { asc, eq } from "drizzle-orm";
 
-/**
- * Environments. No `Caller` filter, because resolving which environment a
- * request targets is what produces the `Caller` — the same exception
- * `findByPrefix` makes for API keys.
- */
 export class D1Accounts implements AccountRepository {
   constructor(private readonly db: Db) {}
 

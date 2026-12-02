@@ -37,11 +37,6 @@ export class D1Deliveries implements DeliveryRepository {
   ): Promise<DeliveryInsertResult> {
     const insertDelivery = this.db.insert(deliveries).values(toRow(ctx, delivery));
     try {
-      // 0009 installs a permanent AFTER INSERT trigger that stages every queued
-      // row in the same D1 transaction. 0012's BEFORE INSERT trigger reserves
-      // identity quota in this statement, so concurrent requests cannot all
-      // pass a stale count. `stageDispatch` remains in the port for the in-memory
-      // implementation and to state the intended durability at the call site.
       const inserted = await insertDelivery
         .onConflictDoNothing()
         .returning({ id: deliveries.id });
@@ -96,9 +91,6 @@ export class D1Deliveries implements DeliveryRepository {
   }
 
   async approveAndStage(ctx: Caller, delivery: Delivery): Promise<boolean> {
-    // Migration 0009's AFTER UPDATE trigger inserts the outbox row in the same
-    // statement that wins this CAS. There is no pending row to strand and no
-    // stage-before-CAS head-of-line blocker.
     return await this.updateIfStatus(ctx, delivery, "pending_approval");
   }
 
@@ -106,11 +98,6 @@ export class D1Deliveries implements DeliveryRepository {
     return this.findOne(and(eq(deliveries.accountId, ctx.accountId), eq(deliveries.id, id)));
   }
 
-  /**
-   * The idempotency lookup. A repeat submission resolves to the original record
-   * here, before any policy gate runs — re-running the gates on a retry would be
-   * wasted work at best, and a second send at worst.
-   */
   async findByIdempotencyKey(
     ctx: Caller,
     key: string,
@@ -169,16 +156,6 @@ export class D1Deliveries implements DeliveryRepository {
     return toPage(rows.map(toDelivery), limit);
   }
 
-  /**
-   * What the quota gate counts.
-   *
-   * Rejected sends are excluded because they never left: metering an agent for
-   * messages the policy itself refused would let one misconfiguration exhaust
-   * the day's allowance without a single email being delivered.
-   *
-   * `identityId` of null is a real value here, not "any identity" — an
-   * unbound credential has its own bucket.
-   */
   async countSince(ctx: Caller, identityId: Ulid | null, since: Date): Promise<number> {
     const [row] = await this.db
       .select({ value: count() })
@@ -285,11 +262,6 @@ export class D1Deliveries implements DeliveryRepository {
       .returning({ id: deliveryEvents.id });
     if (claimed.length > 0) return "claimed";
 
-    // An UPDATE miss has two very different meanings to an at-least-once
-    // consumer. A completed event is a harmless duplicate; an unprocessed row
-    // still under lease must be retried, because its owner may have crashed.
-    // Treat a missing scoped row as busy too: acknowledging it would hide a
-    // routing or global-id collision rather than repair one.
     const [state] = await this.db
       .select({ processedAt: deliveryEvents.processedAt })
       .from(deliveryEvents)
@@ -342,15 +314,6 @@ export class D1Deliveries implements DeliveryRepository {
   }
 }
 
-/**
- * What the search box on the sent list matches: the archived copy's indexed
- * text, or the recipients on the delivery row itself.
- *
- * `instr` on the JSON array rather than `LIKE '%q%'`, so a `%` or `_` in an
- * address is a character and not a wildcard, and no escape clause is needed.
- * Both sides are lowered because the column holds addresses exactly as they
- * were given and nobody types a search with the original casing in mind.
- */
 function searchFilter(q: string): SQL | undefined {
   const matching = matchingMessageIds(q);
   const recipients = sql`instr(lower(${deliveries.recipients}), lower(${q})) > 0`;
@@ -366,9 +329,6 @@ function toRow(ctx: Caller, delivery: Delivery): typeof deliveries.$inferInsert 
     identityId: delivery.identityId,
     messageId: delivery.messageId,
     idempotencyKey: delivery.idempotencyKey,
-    // Null rather than `{}` for the empty case, so a row that never had metadata
-    // is distinguishable from one whose metadata was cleared, and so the column
-    // costs nothing on the overwhelming majority of sends that have none.
     metadata: Object.keys(delivery.metadata).length === 0 ? null : { ...delivery.metadata },
     source: delivery.source,
     status: delivery.status,

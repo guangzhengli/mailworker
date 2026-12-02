@@ -10,13 +10,6 @@ import {
 import type { HttpEnv } from "@web/workers/http/env";
 import { Hono } from "hono";
 
-/**
- * A credential-readable description of this environment's usable surface.
- *
- * This avoids an agent probing irreversible operations just to discover its
- * boundary. It remains advisory: every endpoint still performs authorization
- * and policy checks at execution time.
- */
 export const capabilities = new Hono<HttpEnv>().get("/", async (c) => {
   const caller = c.var.caller;
   const [identity, domains] = await Promise.all([

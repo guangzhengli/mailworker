@@ -1,17 +1,5 @@
 import type { Caller, DispatchQueue, DomainEvent, EventBus, Ulid } from "@mailworker/core";
 
-/**
- * What rides on the dispatch queue: which environment, and which delivery.
- *
- * The id only, never the payload. The payload is already in R2 and the decision
- * is already a row, so putting them on the queue too would mean a retry could
- * send something other than what was approved — and would put recipient
- * addresses and message bodies in a second place with its own retention.
- *
- * The account id is on the message because the consumer has no other way to know
- * it: a delivery id is only unique within its environment, and looking one up
- * under the wrong `Caller` finds nothing.
- */
 export interface QueuedDispatch {
   readonly accountId: string;
   readonly deliveryId: string;
@@ -44,17 +32,6 @@ export function toQueuedDispatch(body: unknown, fallbackAccountId: string): Queu
   return { accountId: fallbackAccountId, deliveryId: String(body) };
 }
 
-/**
- * The dispatch queue on a deployment that has none.
- *
- * It throws, unlike `UnconfiguredTransport` which answers a failure — and the
- * asymmetry is the point. A transport failure is an outcome the `Delivery`
- * state machine has a state for, so it gets recorded and shows up in
- * `mailworker status`. There is no state for "we told you it was queued and
- * then dropped it", so the send must not be reported as accepted. Throwing
- * turns it into a 500 with a code, which is a truthful answer to `POST /v1/send`
- * where a cheerful `202` would not be.
- */
 export class UnavailableDispatchQueue implements DispatchQueue {
   async enqueue(_ctx: Caller, _deliveryId: Ulid): Promise<void> {
     throw new Error(
@@ -64,26 +41,6 @@ export class UnavailableDispatchQueue implements DispatchQueue {
   }
 }
 
-/**
- * Domain events: logged, and queued for webhook fan-out.
- *
- * Both, not either. The log line is what makes "why did this message get filed
- * as untrusted" answerable in `wrangler tail` with no subscriber configured,
- * and `observability` is on so it stays queryable afterwards. The queue is what
- * gets it to someone else's server, with Cloudflare owning the retries.
- *
- * Publishing to the queue never fails the caller. An event is a fact about
- * something that already happened — the message is stored, the send is queued —
- * so a queue hiccup must not roll back the operation that produced it. It is
- * logged loudly instead, which is the honest trade: at-most-once fan-out for
- * work that has already succeeded, rather than failing a send because a webhook
- * queue was briefly unavailable.
- *
- * `wait` deliberately does not come through here. A waiter is notified by the
- * ingest path directly, after the row is committed, because a caller blocked on
- * a message needs it to be readable the moment they are handed it — and a bus
- * that fans out asynchronously cannot promise that.
- */
 export class LoggingEventBus implements EventBus {
   constructor(private readonly queue?: Queue<QueuedEvent>) {}
 

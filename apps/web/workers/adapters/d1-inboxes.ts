@@ -26,12 +26,6 @@ export class D1Inboxes implements InboxRepository {
     return row === undefined ? null : toInbox(row);
   }
 
-  /**
-   * Looked up by the tag-stripped `matchKey`, which the caller has already
-   * derived. `agent-7+run42@x` and `agent-7@x` are one inbox, and pushing that
-   * into `MailboxAddress` is what keeps this a single indexed equality rather
-   * than a pattern match.
-   */
   async findByAddress(ctx: Caller, address: EmailAddress): Promise<Inbox | null> {
     const [row] = await this.db
       .select()
@@ -47,17 +41,6 @@ export class D1Inboxes implements InboxRepository {
     return row === undefined ? null : toInbox(row);
   }
 
-  /**
-   * Insert, letting `uq_inboxes_account_address` decide whether this caller was
-   * the one that created it.
-   *
-   * `ON CONFLICT DO NOTHING ... RETURNING id` collapses "is it already there"
-   * and "put it there" into one statement, the same way `D1Messages.insert`
-   * does. A read-then-write races itself here just as it does there: two
-   * concurrent creates of one address both find the table empty, both insert,
-   * and the loser surfaces a raw constraint violation as a 500 instead of the
-   * `address_taken` the caller can act on.
-   */
   async insert(ctx: Caller, inbox: Inbox): Promise<{ stored: boolean }> {
     const inserted = await this.db
       .insert(inboxes)
@@ -102,9 +85,6 @@ export class D1Inboxes implements InboxRepository {
           query.kind === undefined ? undefined : eq(inboxes.kind, query.kind),
           query.domain === undefined ? undefined : eq(inboxes.domain, query.domain),
           query.identityId === undefined ? undefined : eq(inboxes.identityId, query.identityId),
-          // The comparison is on ISO text, which sorts chronologically — and the
-          // instant comes from the caller, because a repository that read the
-          // clock would make "list what was live at 09:00" impossible to ask.
           query.activeAt === undefined
             ? undefined
             : or(isNull(inboxes.expiresAt), gt(inboxes.expiresAt, toIsoText(query.activeAt))),

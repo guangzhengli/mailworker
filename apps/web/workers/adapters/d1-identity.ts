@@ -18,12 +18,6 @@ import { and, asc, eq, isNull, lte, or } from "drizzle-orm";
 
 const API_KEY_TOUCH_INTERVAL_MS = 5 * 60 * 1000;
 
-/**
- * The three identity-side repositories, together because they are one concept —
- * who is asking, as what, within which limits — and because none of them is more
- * than a few queries. Three files here would be three imports and no clarity.
- */
-
 export class D1Identities implements IdentityRepository {
   constructor(private readonly db: Db) {}
 
@@ -73,17 +67,6 @@ export class D1Identities implements IdentityRepository {
 export class D1ApiKeys implements ApiKeyRepository {
   constructor(private readonly db: Db) {}
 
-  /**
-   * The one query in this package with no `account_id` filter, and the only one
-   * entitled to skip it: this is how an Caller comes into existence, so
-   * there is no account known yet to scope by.
-   *
-   * That is why `prefix` carries a GLOBAL unique index rather than a per-account
-   * one. If two accounts could share a prefix this lookup would be ambiguous,
-   * and resolving the ambiguity would mean guessing which tenant a caller meant.
-   * The secret is still verified against the hash afterwards; the prefix only
-   * selects a row.
-   */
   async findByPrefix(prefix: string): Promise<ApiKey | null> {
     const [row] = await this.db
       .select()

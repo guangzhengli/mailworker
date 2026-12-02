@@ -54,15 +54,6 @@ export interface DashboardAgentPulse {
   readonly lastActivityAt: Date | null;
 }
 
-/**
- * The dashboard's read model.
- *
- * This deliberately lives beside the D1 adapters rather than in a domain
- * service. These are cross-aggregate projections for a human control plane,
- * not business decisions. Keeping the SQL here also prevents the old failure
- * mode where a route fetched a page of five or fifty entities and mistook the
- * page length for a total.
- */
 export class D1DashboardQueries {
   constructor(private readonly db: Db) {}
 

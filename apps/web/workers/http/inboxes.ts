@@ -9,13 +9,6 @@ import type { HttpEnv } from "@web/workers/http/env";
 import { compact, invalid } from "@web/workers/http/errors";
 import { Hono } from "hono";
 
-/**
- * `/v1/inboxes` — mint and manage receiving addresses.
- *
- * Every handler is the same four steps: parse with a contract schema, call one
- * service method, map to a DTO, answer. Anything that looks like a decision
- * belongs in `mailbox-service`, where it can be tested without a request.
- */
 export const inboxes = new Hono<HttpEnv>()
 
   .post("/", async (c) => {

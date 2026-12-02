@@ -5,26 +5,6 @@ import { toQueuedDispatch } from "@web/workers/adapters";
 import { createContainer } from "@web/workers/container";
 import { systemCaller } from "@web/workers/environment";
 
-/**
- * The three queues, one consumer.
- *
- * `mailworker-dispatch` is ours: `send` ends at `queued` with the decision and
- * the payload already durable, and this is where the network call happens. That
- * split is what makes sending retryable — a failed dispatch retries against a
- * recorded decision instead of re-litigating whether the send was allowed.
- *
- * `mailworker-events` is Cloudflare's: the six `cf.email.sending.message.*`
- * event types from the subscription on the sending domain (DESIGN §2.3). They
- * are what turns a send from fire-and-forget into something with a timeline,
- * and they arrive minutes to days after the handoff.
- *
- * `mailworker-webhooks` is the fan-out to whoever subscribed. Separate from the
- * other two because the failure modes are unrelated: someone else's server
- * being down must not delay anyone's mail.
- *
- * One handler for all three because a Worker gets exactly one `queue` export;
- * the queue name is the discriminator, and each branch is three lines.
- */
 export async function queue(batch: MessageBatch<unknown>, env: Env): Promise<void> {
   const container = createContainer(env);
   const { services } = container;
@@ -33,22 +13,12 @@ export async function queue(batch: MessageBatch<unknown>, env: Env): Promise<voi
     try {
       if (batch.queue.endsWith("webhooks")) {
         const queued = message.body as QueuedEvent;
-        // Domain events carry the environment that produced them. Using the
-        // deployment default here would deliver sandbox/dev message metadata to
-        // production's webhook subscribers.
         const eventAccount = AccountId.parse(String(queued.event["accountId"]));
         const ctx = await systemCaller(container, eventAccount, "system:queue");
         await services.delivery.fanOut(ctx, reviveEvent(queued.event), queued.id);
       } else if (batch.queue.endsWith("events")) {
         const event = toProviderEvent(message.body);
-        // An unrecognised payload is acked, not retried. Cloudflare may add
-        // event types, and a message we will never understand would otherwise
-        // cycle through every retry and land in the DLQ on every deploy.
         if (event !== null) {
-          // The provider event names no environment, so the delivery it refers
-          // to is what decides which one it belongs to. An unmatched event is
-          // still recorded — under the default environment, where a human
-          // looking for it will think to check.
           const accountId =
             (await container.deliveries.resolveAccount(event.providerMessageId)) ??
             (await container.domains.resolveAccount(event.sourceDomain)) ??
@@ -67,23 +37,12 @@ export async function queue(batch: MessageBatch<unknown>, env: Env): Promise<voi
       }
       message.ack();
     } catch (error) {
-      // Explicit rather than by throwing: a throw fails the whole batch, so one
-      // poisonous message would drag its nineteen healthy neighbours through
-      // the retry with it.
       console.error(`${batch.queue} ${message.id}`, error);
       message.retry();
     }
   }
 }
 
-/**
- * Undo the one thing JSON loses on the way through a queue.
- *
- * `occurredAt` is a `Date` in the domain and a string on the wire, and the
- * webhook payload states it as an ISO timestamp — so it has to come back as a
- * `Date` here, or the signature would be computed over `[object Object]` and
- * every receiver would reject it for reasons nobody could see from either end.
- */
 function reviveEvent(raw: Record<string, unknown>): DomainEvent {
   return { ...raw, occurredAt: new Date(String(raw["occurredAt"])) } as unknown as DomainEvent;
 }
@@ -98,18 +57,6 @@ const EVENT_TYPES: Readonly<Record<string, DeliveryEventType>> = {
   "cf.email.sending.message.complained": "complained",
 };
 
-/**
- * Cloudflare's envelope, flattened into the shape the domain named.
- *
- * Defensive about every field, because this is the one input we neither
- * generate nor validate at a schema boundary — it arrives from a subscription
- * that can gain fields, and a `TypeError` in a queue consumer becomes an
- * infinite retry rather than a stack trace anybody reads.
- *
- * The whole original payload is kept verbatim on the row. When a delivery
- * argument comes down to what the provider actually said, a reconstruction of
- * it is not evidence.
- */
 export function toProviderEvent(body: unknown): ProviderDeliveryEvent | null {
   if (!isRecord(body)) return null;
   const envelope = body;
@@ -155,9 +102,6 @@ export function toProviderEvent(body: unknown): ProviderDeliveryEvent | null {
   const occurredAt = parseDate(occurredAtText);
   if (recipient === null || occurredAt === null) return null;
 
-  // The known v1 fields are type-checked even when Mailworker does not promote
-  // them into columns yet. Unknown additive fields remain allowed so a harmless
-  // provider extension does not poison the queue.
   if (
     !optionalString(payload, "subject") ||
     !optionalString(delivery, "provider") ||

@@ -3,22 +3,9 @@ import type { BlobMeta, BlobStore, Caller } from "@mailworker/core";
 /** R2 refuses a delete of more than a thousand keys in one call. */
 const MAX_DELETE_KEYS = 1000;
 
-/**
- * Every original message, verbatim.
- *
- * Keeping the raw MIME is not archival sentiment — it is what makes
- * `mailworker get --raw > fixture.eml` into `mailworker inject fixture.eml` a
- * closed loop, so a strange production message becomes a regression test, and a
- * parser change can be replayed against everything ever received.
- */
 export class R2Blobs implements BlobStore {
   constructor(private readonly bucket: R2Bucket) {}
 
-  /**
-   * Keys already begin with the account id (see `BlobKeys`), which is what keeps
-   * one tenant's objects out of another's reach. `ctx` is still on the signature
-   * so the port cannot be implemented by something that forgets to care.
-   */
   async put(ctx: Caller, key: string, body: Uint8Array, meta?: BlobMeta): Promise<void> {
     assertOwned(ctx, key);
     await this.bucket.put(key, body, {
@@ -50,27 +37,12 @@ function isOwned(ctx: Caller, key: string): boolean {
   return key.split("/")[1] === ctx.accountId;
 }
 
-/**
- * A key that does not belong to the caller's account is a bug in the layer that
- * built it, not something to serve.
- *
- * Blob keys are constructed from ids that arrive in requests, so this is the
- * point where a path assembled from an attacker-influenced id would otherwise
- * read another tenant's mail. Deletes filter instead of throwing, since a sweep
- * over a mixed key list should remove what it may and leave the rest.
- */
 function assertOwned(ctx: Caller, key: string): void {
   if (!isOwned(ctx, key)) {
     throw new Error(`Blob key ${key} does not belong to account ${ctx.accountId}.`);
   }
 }
 
-/**
- * Filenames come from senders, so they can contain quotes, newlines and
- * anything else. RFC 6266 `filename*` carries the real name percent-encoded,
- * and the plain `filename` fallback is stripped to characters that cannot break
- * out of the header.
- */
 function contentDisposition(filename: string): string {
   const ascii = filename.replace(/[^\w.\- ]/g, "_");
   return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(filename)}`;

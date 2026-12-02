@@ -37,19 +37,6 @@ export class D1Messages implements MessageRepository {
     readonly labels = new D1Labels(db),
   ) {}
 
-  /**
-   * Insert, letting
-   * `UNIQUE(account_id, inbox_id, envelope_recipient, rfc_message_id)`
-   * deduplicate retries without dropping two +tags or catch-all recipients that
-   * legitimately route the same RFC message into one inbox.
-   *
-   * `ON CONFLICT DO NOTHING ... RETURNING id` collapses "is it already there"
-   * and "put it there" into one statement. A read-then-write would race itself:
-   * Email Routing retries deliveries, and two concurrent retries would both see
-   * an empty table and both insert.
-   *
-   * A duplicate is not an error. It is ordinary traffic.
-   */
   async insert(
     ctx: Caller,
     message: Message,
@@ -61,11 +48,6 @@ export class D1Messages implements MessageRepository {
       .onConflictDoNothing()
       .returning({ id: messages.id });
 
-    // Native D1 batch is transactional. Every attachment statement includes an
-    // EXISTS guard on THIS newly minted message id: when a concurrent duplicate
-    // wins, our INSERT OR IGNORE returns no row and no loser attachment can be
-    // written. Ten rows × nine values + two guard values = 92 parameters, under
-    // D1's hard 100-bound-parameter ceiling for each statement.
     const messageQuery = insertMessage.toSQL();
     const statements: D1PreparedStatement[] = [
       this.db.$client.prepare(messageQuery.sql).bind(...toD1Values(messageQuery.params)),
@@ -135,13 +117,6 @@ export class D1Messages implements MessageRepository {
     return (await this.hydrateRows(ctx, [row]))[0]!;
   }
 
-  /**
-   * One query for every candidate ancestor at once.
-   *
-   * A reply carries its whole `References` chain, and resolving a thread by
-   * looking each id up in turn would be up to fifty round trips on the hot
-   * inbound path. Returning the map lets `ThreadingPolicy` stay a pure function.
-   */
   async findThreadIds(
     ctx: Caller,
     rfcIds: readonly RfcMessageId[],
@@ -165,14 +140,6 @@ export class D1Messages implements MessageRepository {
     return found;
   }
 
-  /**
-   * The list projection never selects a body.
-   *
-   * `substr(body_text, 1, PREVIEW_SOURCE_LENGTH)` is the whole trick: a page of
-   * fifty messages costs a few hundred kilobytes instead of however many
-   * megabytes of mail those fifty happen to be. The domain declares the bound so
-   * the in-memory store truncates identically and the two agree exactly.
-   */
   async list(ctx: Caller, query: ListMessagesQuery): Promise<Page<MessageSummary>> {
     const limit = pageLimit(query);
     const rows = await this.db
@@ -183,16 +150,6 @@ export class D1Messages implements MessageRepository {
         >`substr(${messages.bodyText}, 1, ${PREVIEW_SOURCE_LENGTH})`,
         hasText: sql<number>`(${messages.bodyText} IS NOT NULL AND length(trim(${messages.bodyText})) > 0)`,
         hasHtml: sql<number>`(${messages.bodyHtml} IS NOT NULL AND length(trim(${messages.bodyHtml})) > 0)`,
-        // Table-qualified by hand. Interpolating the drizzle column references
-        // here renders them BARE — `WHERE "message_id" = "id"` — because the
-        // outer query has no join, and SQLite then resolves both names against
-        // the subquery's own table. It compares `attachments.message_id` to
-        // `attachments.id`, matches nothing, and reports every message as having
-        // no attachments. It does not error, and it is invisible until someone
-        // notices a paperclip missing.
-        //
-        // Matching on `account_id` too is what lets this use
-        // `idx_attachments_message` instead of scanning.
         noteCount: sql<number>`(
           SELECT count(*) FROM message_notes
           WHERE message_notes.account_id = messages.account_id
@@ -382,13 +339,6 @@ export class D1Messages implements MessageRepository {
       );
   }
 
-  /**
-   * Feeds `LoopBreakerPolicy.exchangesInWindow`.
-   *
-   * `to_addrs` is a JSON array, so membership goes through `json_each` rather
-   * than a `LIKE '%addr%'` — which would match `bob@corp.com` inside
-   * `notbob@corp.com` and quietly throttle sends to an innocent recipient.
-   */
   async countSentBetween(
     ctx: Caller,
     from: EmailAddress,
@@ -410,13 +360,6 @@ export class D1Messages implements MessageRepository {
     return row?.value ?? 0;
   }
 
-  /**
-   * Delete the rows and hand back the blob keys, rather than deleting blobs too.
-   *
-   * D1 and R2 cannot be written atomically, so the order is forced: rows first,
-   * blobs after. A blob whose row is gone is an orphan the sweeper collects; a
-   * row whose blob is gone is a message that renders as an error forever.
-   */
   async deleteByInbox(ctx: Caller, inboxId: Ulid): Promise<{ storageKeys: string[] }> {
     const doomed = await this.db
       .select({ rawKey: messages.rawKey, bodyKey: messages.bodyKey })
@@ -549,36 +492,8 @@ function listFilters(ctx: Caller, query: ListMessagesQuery): (SQL | undefined)[]
   ];
 }
 
-/**
- * The shortest term a trigram index can answer. Below this the index holds no
- * posting that could match, and FTS5 reports that as zero rows rather than as
- * an error — which is why a term this short must never reach it.
- */
 const TRIGRAM_MIN_LENGTH = 3;
 
-/**
- * The ids of every message whose indexed text matches, as a subquery.
- *
- * `null` when the input has no usable terms — all whitespace and nothing else.
- * The caller decides what that means: matching nothing is right for a message
- * search, and wrong for a delivery search that also looks at recipients.
- *
- * Terms are ANDed, and each one is matched as a SUBSTRING, not as a word. That
- * is the whole point of the trigram index behind this (migration 0006): with
- * the default tokenizer an entire run of Han characters is one token, so
- * `验证码` could not find `您的验证码是483920` — the two are different tokens,
- * and no amount of query rewriting fixes that from this side.
- *
- * Terms shorter than three characters take a LIKE scan instead, because the
- * index cannot answer them at all. Two-character words are ordinary in Chinese
- * (订单, 发票, 退款), so treating those as unanswerable would have replaced one
- * broken case with a quieter one. The scan is bounded by everything else in the
- * WHERE clause — account, inbox, cursor — and by the page limit.
- *
- * Nothing here is interpolated as FTS syntax. Terms are quoted into phrases, so
- * a stray `"` or a bare `AND` is text rather than a syntax error, and `NEAR`,
- * `*` and column filters cannot be reached from a search box.
- */
 export function matchingMessageIds(q: string): SQL | null {
   const terms = q.split(/\s+/).filter((term) => term.length > 0);
   if (terms.length === 0) return null;
@@ -595,13 +510,6 @@ function trigramMatch(term: string): SQL {
   return sql`m.rowid IN (SELECT rowid FROM messages_fts WHERE messages_fts MATCH ${phrase})`;
 }
 
-/**
- * The unindexed fallback, over the same three columns the index covers.
- *
- * `%` and `_` are escaped rather than passed through: someone searching for a
- * literal `100%` off means the character, and an unescaped `%` here would
- * quietly match every message in the account.
- */
 function likeScan(term: string): SQL {
   const pattern = `%${term.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
   return sql`(

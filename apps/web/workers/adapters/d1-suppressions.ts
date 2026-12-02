@@ -8,11 +8,6 @@ import { and, asc, eq, inArray } from "drizzle-orm";
 export class D1Suppressions implements SuppressionList {
   constructor(private readonly db: Db) {}
 
-  /**
-   * Batched, because `SendPolicy` needs the verdict for every recipient at once
-   * and a message may carry fifty. One query beats fifty on the path that stands
-   * between an agent and an irreversible action.
-   */
   async filterSuppressed(
     ctx: Caller,
     addresses: readonly EmailAddress[],
@@ -33,13 +28,6 @@ export class D1Suppressions implements SuppressionList {
     return addresses.filter((address) => listed.has(address));
   }
 
-  /**
-   * First reason wins.
-   *
-   * A hard bounce recorded on Monday should not be overwritten by a manual entry
-   * on Friday: the original reason is what explains why the address is here, and
-   * that is the question anyone asking has.
-   */
   async add(ctx: Caller, entry: SuppressionEntry): Promise<void> {
     await this.db
       .insert(suppressions)
