@@ -6,20 +6,6 @@ import type { CapabilitiesDto, InboxDto } from "@mailworker/contract";
 import { ExitCode } from "@mailworker/contract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-/**
- * The CLI's contract with a shell script, tested as a contract.
- *
- * Everything here is about the exit code and what lands on stdout, because that
- * is the whole interface an agent has. `wait --text` printing the body and
- * nothing else is not a formatting preference — it is what makes
- * `BODY=$(mailworker wait …)` work, and a stray label or a JSON wrapper breaks
- * every caller at once.
- *
- * The client is faked rather than the network, so these stay fast and so a test
- * can assert on the query the CLI *built* — the translation from flags to query
- * parameters is exactly where a rename goes wrong silently.
- */
-
 let stdout: string;
 let stderr: string;
 
@@ -63,9 +49,6 @@ async function invoke(client: Client, argv: string[]): Promise<number> {
     await program.parseAsync(argv, { from: "user" });
     return process.exitCode === undefined ? ExitCode.OK : Number(process.exitCode);
   } catch (error) {
-    // The same two mappings `run` makes. Kept in step with it deliberately:
-    // a test that swallowed a UsageError differently from the binary would
-    // assert an exit code no caller ever sees.
     if (error instanceof ApiError) return error.exitCode;
     if (error instanceof UsageError) return ExitCode.USAGE;
     throw error;
@@ -232,9 +215,6 @@ describe("error mapping", () => {
 
 describe("help --agent", () => {
   it("works without any configuration at all", async () => {
-    // A machine that has never been set up must still be able to read what the
-    // tool can do. Requiring a token to print help makes first contact feel
-    // like a broken install.
     const client = fakeClient({});
     expect(await invoke(client, ["help", "--agent"])).toBe(ExitCode.OK);
 

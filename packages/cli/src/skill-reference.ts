@@ -1,12 +1,6 @@
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-/**
- * Where the generated copy of `AGENT_HELP` lives, and the markers that delimit
- * it. Shared by the sync script and the test that guards it, so "which file"
- * and "which markers" cannot be answered differently by the writer and the
- * checker.
- */
 const HERE = dirname(fileURLToPath(import.meta.url));
 
 export const SKILL_REFERENCE = join(

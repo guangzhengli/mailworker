@@ -2,14 +2,6 @@ import type { Config } from "@cli/config";
 import type { ErrorCode, ExitCode } from "@mailworker/contract";
 import { errorResponse, exitCodeFor } from "@mailworker/contract";
 
-/**
- * A failed API call, carrying the code the server chose.
- *
- * The exit code is derived from that code by the contract's table rather than
- * decided here, which is what keeps `mailworker wait` exiting 4 on the same
- * condition that makes the API answer `wait_timeout`. Two tables would drift,
- * and the drift would only show up in someone's CI script.
- */
 export class ApiError extends Error {
   constructor(
     readonly code: ErrorCode,
@@ -90,9 +82,6 @@ export function createClient(config: Config): Client {
       deadline.dispose();
       if (options.signal?.aborted === true) throw abortReason(options.signal);
       if (deadline.timedOut()) throw timeoutError(url, timeoutMs);
-      // A DNS failure or a refused connection is not something the server said,
-      // so it has no code of its own. `upstream_error` is the closest true
-      // thing: we could not reach the deployment.
       throw new ApiError(
         "upstream_error",
         `Could not reach ${config.url}: ${cause instanceof Error ? cause.message : String(cause)}`,
@@ -208,11 +197,6 @@ async function consume<T>(
   }
 }
 
-/**
- * Every failure the server produces carries `{ error: { code, message } }`, so
- * this normally just unwraps it. The fallback is for the layers we do not
- * control — a proxy 502, a gateway timeout — which answer HTML or nothing.
- */
 async function toApiError(response: Response): Promise<ApiError> {
   let body: unknown;
   try {

@@ -8,17 +8,6 @@ import type {
   MessageSummaryDto,
 } from "@mailworker/contract";
 
-/**
- * Two audiences, one command.
- *
- * `--json` prints the DTO verbatim — the same shape the API returned, so the
- * documented wire contract is the documented CLI contract and there is nothing
- * extra to keep in step. Without it, a human gets aligned columns.
- *
- * The human form is deliberately not "JSON with colours". A person scanning
- * `mailworker ls` wants sender, subject and age; a program wants all thirty
- * fields and will ask for them.
- */
 export interface OutputOptions {
   readonly json?: boolean;
   readonly jsonl?: boolean;
@@ -65,9 +54,6 @@ export function messageTable(messages: readonly MessageSummaryDto[]): string {
   if (messages.length === 0) return "No messages.\n";
   return messages
     .map((m) => {
-      // A leading marker rather than a `seen` column: unread is the thing
-      // someone is scanning for, and a column of mostly-blanks is worse at
-      // showing it than one character in the margin.
       const unread = m.seen ? " " : "*";
       const flag = m.provenance.trusted ? " " : "?";
       return `${unread}${flag} ${m.id}  ${pad(m.from ?? m.fromHeader, 28)}  ${m.subject}\n`;
@@ -90,9 +76,6 @@ export function messageDetail(message: MessageDto): string {
     `Thread:  ${message.threadId}`,
   ];
 
-  // Stated rather than implied. `trusted: false` means the sending domain is
-  // not cryptographically attributable, and someone reading a message in a
-  // terminal has no other way to find that out.
   if (!message.provenance.trusted) {
     lines.push(`Warning: unauthenticated sender (${message.provenance.reasons.join(", ")})`);
   }
@@ -145,13 +128,6 @@ export function deliveryDetail(timeline: DeliveryTimelineDto): string {
   return `${lines.join("\n")}\n`;
 }
 
-/**
- * The doctor report.
- *
- * Sorted worst-first, and every failing check carries its fix on the next line.
- * A diagnostic that tells you something is wrong without telling you what to
- * type is a diagnostic people run once.
- */
 export function diagnosticsReport(report: DiagnosticsDto): string {
   const mark: Record<string, string> = {
     pass: "ok  ",
@@ -195,12 +171,6 @@ export function diagnosticsReport(report: DiagnosticsDto): string {
   return `${lines.join("\n")}\n`;
 }
 
-/**
- * The wide and full-width ranges of Unicode's East Asian Width property, which
- * is what a terminal uses to decide how many cells a glyph gets. Narrowed to
- * the blocks that actually turn up in mail — CJK, kana, Hangul, the full-width
- * forms, and the emoji planes — rather than the whole table.
- */
 function isWide(code: number): boolean {
   return (
     (code >= 0x1100 && code <= 0x115f) || // Hangul Jamo
@@ -220,18 +190,6 @@ function isWide(code: number): boolean {
   );
 }
 
-/**
- * Pad to a COLUMN width, which is not a character count.
- *
- * A CJK ideograph, a kana and a full-width punctuation mark each occupy two
- * cells in a terminal, so `padEnd` — which counts UTF-16 code units — leaves
- * every row containing one jutting past its column. On a list of Chinese mail
- * that is every row, and the table stops being a table.
- *
- * Iterating with `for…of` rather than by index matters for the same reason in
- * the other direction: `"😀".length` is 2, and counting it as two columns is as
- * wrong as counting `订` as one.
- */
 function pad(value: string, width: number): string {
   let taken = 0;
   let kept = "";

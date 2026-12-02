@@ -102,12 +102,6 @@ const DELIVERY_TERMINAL: readonly DeliveryStatus[] = [
   "rejected",
 ];
 
-/**
- * Runtime-validated Mailworker client.
- *
- * Retries are deliberately asymmetric: reads are safe; a write is retried only
- * when its idempotency key makes a repeated submission the same operation.
- */
 export class MailworkerClient {
   readonly #baseUrl: string;
   readonly #token: string;
@@ -865,9 +859,6 @@ function isTransientFailure(
   retryAfterMs: number | undefined,
   structured: boolean,
 ): boolean {
-  // A daily/identity quota does not become available after HTTP backoff. It is
-  // deliberately 429 on the wire, but unlike rate limiting it is permanent for
-  // this request and must not consume the SDK's automatic retry budget.
   if (code === "quota_exceeded") return false;
   if (structured && code !== undefined && TRANSIENT_ERROR_CODE.has(code)) return true;
   if (TRANSIENT_STATUS.has(status)) return true;

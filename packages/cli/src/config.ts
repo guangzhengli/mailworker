@@ -2,29 +2,9 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-/**
- * Where the CLI is pointed and what it authenticates with.
- *
- * Resolved from three trust levels, most specific first: this process (explicit
- * flags over environment variables), the project config, then the home config.
- * URL and token are a credential pair: whichever level first supplies either
- * one must supply both.
- * This prevents an untrusted checkout from pointing the CLI at its own server
- * while silently inheriting a token from the environment or home directory.
- *
- * The project-local file comes before the home one so a checkout can point at a
- * staging deployment without changing anything global, which is the same
- * precedence git and node use for their own config.
- */
 export interface Config {
   readonly url: string;
   readonly token: string;
-  /**
-   * Target a sibling environment. Usually unnecessary: a key already belongs to
-   * exactly one environment, and its `mw_live_` / `mw_sbx_` / `mw_test_`
-   * prefix says which.
-   * This is for an admin credential driving another one.
-   */
   readonly environment: string | null;
 }
 
@@ -140,12 +120,6 @@ function normalizeUrl(value: string, source: string): string {
   return parsed.toString().replace(/\/+$/, "");
 }
 
-/**
- * A missing file is the normal case, not an error — most invocations are
- * configured entirely by environment. A malformed one is worth complaining
- * about, though: silently ignoring it would present as "wrong credentials" much
- * later and somewhere else.
- */
 function readConfigFile(path: string): Partial<Config> {
   let contents: string;
   try {

@@ -1,18 +1,3 @@
-/**
- * `mailworker help --agent` — this project's answer to not shipping an MCP
- * server.
- *
- * An agent driving a CLI through bash needs the same thing a tool schema gives
- * it: the whole callable surface, the argument shapes, and what the outcomes
- * mean, in one read. Commander's own `--help` is paginated across subcommands
- * and written for someone who can scroll, so it is the wrong artifact — this is
- * flat, compact, and states the exit codes, because branching on those is how
- * an agent avoids parsing prose.
- *
- * Kept as one string on purpose. Generating it from the command tree would make
- * it drift towards being help text again, and the value here is the editorial
- * choice of what an agent needs to know.
- */
 export const AGENT_HELP = `mailworker — programmatic inboxes that send and receive real email.
 
 All commands accept --json. Output schemas are the DTOs documented in the REST

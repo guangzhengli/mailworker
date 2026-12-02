@@ -3,14 +3,6 @@ import { emit, type OutputOptions } from "@cli/output";
 import type { EnvironmentDto } from "@mailworker/contract";
 import { Command } from "commander";
 
-/**
- * `mailworker env` — the dev, test and production tenants of this deployment.
- *
- * An environment is an account, so switching is a tenancy change rather than a
- * flag: nothing in one is visible from another. `--mode sandbox` is the one
- * worth reaching for by default — it runs every gate and writes every row, and
- * then does not touch the network.
- */
 export function envCommand(client: () => Client): Command {
   const env = new Command("env").description("List and create environments");
 

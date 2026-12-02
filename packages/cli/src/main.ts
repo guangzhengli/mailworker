@@ -27,30 +27,15 @@ import { tailCommand, waitCommand } from "@cli/wait";
 import { ExitCode } from "@mailworker/contract";
 import { Command, CommanderError } from "commander";
 
-/**
- * The agent interface.
- *
- * Because there is no MCP server, this has to work for a person and a program
- * at the same time. The rules that follow from that (DESIGN §7.2) are all
- * visible in this file: exit codes carry meaning so a script can branch without
- * reading text, nothing ever prompts, and every failure — including the ones
- * that happen before a request is sent — maps onto the same table the API uses.
- */
 export function buildProgram(makeClient: (options: GlobalOptions) => Client): Command {
   const program = new Command("mailworker")
     .description("Programmatic inboxes that send and receive real email")
     .option("--url <url>", "the deployment to talk to (or MAILWORKER_URL)")
     .option("--token <token>", "API key (or MAILWORKER_TOKEN, which is safer)")
-    // Rarely needed: a key already belongs to one environment and its
-    // `mw_live_` / `mw_sbx_` / `mw_test_` prefix says which. This is for an admin
-    // credential driving a sibling environment.
     .option("--env <name>", "target another environment of this project (or MAILWORKER_ENV)")
     .enablePositionalOptions()
     .showHelpAfterError();
 
-  // Resolved lazily, so `--help` and `help --agent` work on a machine that has
-  // never been configured. Making configuration a precondition of reading the
-  // help is a good way to make a tool feel broken on first contact.
   const client = () => makeClient(program.opts<GlobalOptions>());
 
   program.addCommand(inboxCommand(client));
@@ -92,14 +77,6 @@ export interface GlobalOptions {
   env?: string;
 }
 
-/**
- * Every exit from the process, in one place.
- *
- * `commander` throws for a usage error, `resolveConfig` throws when it cannot
- * find a token, and the API throws an `ApiError` carrying the server's code.
- * All three land here and become a number, so "how did this fail" and "what
- * does the shell see" cannot disagree.
- */
 export async function run(argv: readonly string[]): Promise<number> {
   const program = buildProgram((options) =>
     createClient(

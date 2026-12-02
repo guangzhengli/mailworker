@@ -22,14 +22,6 @@ interface ListOptions extends OutputOptions, PaginationOptions {
   includeExpired?: boolean;
 }
 
-/**
- * `mailworker inbox` — the address lifecycle.
- *
- * Creating one is a database insert, not a Cloudflare API call, because every
- * address lives behind a single catch-all routing rule. That is what makes it
- * reasonable for a test suite to mint a fresh inbox per case rather than share
- * one and clean up afterwards.
- */
 export function inboxCommand(client: () => Client): Command {
   const inbox = new Command("inbox").description("Create, update, list and remove inboxes");
 

@@ -37,16 +37,6 @@ interface SendOptions extends OutputOptions {
   dryRun?: boolean;
 }
 
-/**
- * `mailworker send` — an irreversible outward action, treated as one.
- *
- * `--automated` defaults to TRUE here and nowhere else. A human typing this at
- * a terminal is the rare case; the normal caller is a script or an agent, and
- * the flag feeds the loop breaker and sets `Auto-Submitted`. Defaulting it the
- * other way would mean two agents mailing each other could do so until the
- * quota ran out, because each had truthfully declared itself a person.
- * `--interactive` is there for the human.
- */
 export function sendCommand(client: () => Client): Command {
   return new Command("send")
     .description("Send a message from one of your inboxes")
@@ -100,13 +90,6 @@ export function sendCommand(client: () => Client): Command {
       };
 
       if (options.dryRun === true) {
-        // Locally, deliberately. A dry run that called the API would still
-        // consume an idempotency key and still show up in the audit log, which
-        // is not what anyone means by "show me what you would send".
-        //
-        // Attachment bytes are summarised rather than printed: a dry run is
-        // something a person reads, and 3 MiB of base64 on their terminal is
-        // not it.
         const preview = {
           ...request,
           ...(attachments.length === 0
@@ -134,16 +117,6 @@ export function sendCommand(client: () => Client): Command {
     });
 }
 
-/**
- * `mailworker status <id>` — did it actually arrive?
- *
- * The send response cannot answer that, and this is the command that admits it:
- * at send time nothing has happened yet, and the provider's own reply is a
- * handoff receipt. The timeline fills in over the following minutes to days.
- *
- * A terminal failure exits 5, so a script can tell "bounced" from "still in
- * flight" without reading the status string.
- */
 export function statusCommand(client: () => Client): Command {
   return new Command("status")
     .argument("<id>")
@@ -213,19 +186,6 @@ interface AttachmentInput {
   contentId?: string;
 }
 
-/**
- * A file, read and base64-encoded for the JSON body.
- *
- * No stdin form (`-`) on purpose, unlike `--body-file`: stdin can be read once,
- * and an attachment is one of several things a send may want from it. Silently
- * attaching an empty file to everything after the first would be worse than not
- * offering it.
- *
- * The type is guessed from the extension and falls back to
- * `application/octet-stream`. A wrong guess is not fatal — it changes how a
- * client offers the file, not whether it arrives — so `--attach` stays a path
- * rather than becoming a path plus a MIME type nobody wants to look up.
- */
 function readAttachment(path: string, contentId: string | null): AttachmentInput {
   let bytes: Buffer;
   try {

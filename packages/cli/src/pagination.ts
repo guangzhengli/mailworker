@@ -8,12 +8,6 @@ export interface PaginationOptions {
   readonly maxItems?: string;
 }
 
-/**
- * Fetch one page by default, or follow cursors when `--all` is explicit.
- *
- * `--max-items` is required with `--all`: an unattended process should never
- * turn a broad list into an unbounded D1 scan and an unbounded stdout stream.
- */
 export async function fetchPage<T>(
   client: Client,
   path: string,

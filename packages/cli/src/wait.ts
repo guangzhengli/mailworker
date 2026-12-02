@@ -19,23 +19,6 @@ interface WaitOptions extends OutputOptions, BodyOptions {
   timeout?: string;
 }
 
-/**
- * `mailworker wait` — the operation the whole CLI is shaped around.
- *
- * One command completes one whole intent: block until the message arrives, then
- * put it where the caller can use it. `--text` writes the body to stdout bare,
- * so an agent or a script reads it with no second tool and no second parse:
- *
- *     BODY=$(mailworker wait --inbox "$id" --text)
- *
- * The whole body, deliberately — not a code or a link picked out of it. Which
- * part matters is the caller's judgement, and an agent reading "your code is
- * 1234, but it has expired, request another" needs the sentence, not the digits.
- *
- * A timeout leaves stdout empty and exits 4. That is the difference between "no
- * mail yet" and "your request was wrong" (2) or "bad credentials" (3), which is
- * what lets a script branch without parsing prose.
- */
 export function waitCommand(client: () => Client): Command {
   return new Command("wait")
     .description("Block until a matching message arrives")
@@ -79,15 +62,6 @@ export function waitCommand(client: () => Client): Command {
     });
 }
 
-/**
- * `mailworker tail` — `wait` in a loop, carrying the cursor forward.
- *
- * Built on the same long poll rather than on a streaming endpoint of its own,
- * which is what makes it instant with no server-side machinery: each iteration
- * blocks in the Durable Object until something arrives, then asks again for
- * everything after the id it just printed. Nothing is missed in the gap, because
- * `--after` is a position rather than a timestamp.
- */
 export function tailCommand(client: () => Client): Command {
   return new Command("tail")
     .description("Print messages as they arrive, until interrupted")
@@ -103,9 +77,6 @@ export function tailCommand(client: () => Client): Command {
           {
             ...criteriaOf(options),
             after,
-            // The API ceiling. Re-asking on a timeout costs one request every few
-            // minutes and keeps the connection from being killed by an
-            // intermediary that dislikes long-open sockets.
             timeout: "300s",
           },
           { timeoutMs: MAX_SERVER_WAIT_MS + NETWORK_GRACE_MS },

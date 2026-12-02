@@ -79,15 +79,6 @@ export function lsCommand(client: () => Client): Command {
     });
 }
 
-/**
- * `mailworker get <id>` — one message, or just its body.
- *
- * The body flags are the same three `wait` takes, because "read what it says"
- * should not depend on whether you blocked for the message or looked it up
- * afterwards. `--raw` writes the stored MIME to stdout untouched, which is also
- * the first half of the loop that makes strange production mail into a
- * regression test: `get --raw > fixture.eml`, commit it, `inject` it back.
- */
 export function getCommand(client: () => Client): Command {
   return new Command("get")
     .argument("<id>")
@@ -100,9 +91,6 @@ export function getCommand(client: () => Client): Command {
       const format = bodyFormatOf(options);
       const api = client();
 
-      // Straight to the bytes: `--raw` is the one body format that does not
-      // need the parsed message first, and fetching it would be a wasted round
-      // trip on a message that can be several megabytes.
       if (format === "raw") {
         process.stdout.write(await api.bytes(`/v1/messages/${id}/raw`));
         return;
@@ -117,14 +105,6 @@ export function getCommand(client: () => Client): Command {
     });
 }
 
-/**
- * `mailworker inject fixture.eml` — the other half of that loop.
- *
- * It posts the bytes to the same ingest path real mail takes, so a fixture that
- * reproduces a parser bug on a laptop reproduces it on the deployment. That is
- * only true because it is the *same* path: a separate import that skipped the
- * policies would prove nothing.
- */
 export function injectCommand(client: () => Client): Command {
   return new Command("inject")
     .argument("<file>", "an .eml file, or - for stdin")

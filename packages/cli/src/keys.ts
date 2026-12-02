@@ -3,13 +3,6 @@ import { emit, type OutputOptions } from "@cli/output";
 import type { AgentIdentityDto, ApiKeyDto, WebhookDto } from "@mailworker/contract";
 import { Command } from "commander";
 
-/**
- * `mailworker keys` — minting the credential an agent actually holds.
- *
- * The whole reason this exists is so the thing running unattended is not the
- * bootstrap admin key. A key here carries only the scopes it was given and is
- * bound to an identity whose quota and allowlist it cannot change.
- */
 export function keysCommand(client: () => Client): Command {
   const keys = new Command("keys").description("Create, list and revoke API keys");
 
@@ -40,9 +33,6 @@ export function keysCommand(client: () => Client): Command {
           ...(options.expires === undefined ? {} : { expiresAt: options.expires }),
         });
 
-        // The token alone on stdout, everything else on stderr. That way
-        // `mailworker keys create … > token.txt` captures exactly the secret and
-        // the human still sees the warning.
         emit(created, options, () => {
           process.stderr.write(
             `Created ${created.prefix} (${created.scopes.join(", ")}).\n` +

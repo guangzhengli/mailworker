@@ -2,16 +2,6 @@ import { messageTable } from "@cli/output";
 import type { MessageSummaryDto } from "@mailworker/contract";
 import { describe, expect, it } from "vitest";
 
-/**
- * Column alignment, which is a display-width question and not a character
- * count.
- *
- * A CJK ideograph occupies two terminal cells. `padEnd` counts UTF-16 code
- * units, so before this every row of Chinese mail overran its column and
- * `mailworker ls` stopped producing a table. Asserting on the width of the text
- * before the subject is the only way to catch that — the string lengths differ
- * between these rows even when the rendering is correct.
- */
 function displayWidth(value: string): number {
   let width = 0;
   for (const char of value) {
@@ -69,9 +59,6 @@ describe("messageTable", () => {
   });
 
   it("keeps the column when a wide value has to be truncated", () => {
-    // The ellipsis gets its own cell, and a two-cell glyph cannot be cut in
-    // half to make room for it — so the truncation point has to be chosen by
-    // width too, not by index.
     const ascii = subjectColumn("alice@corp.com");
     expect(subjectColumn("这是一个非常非常长的中文发件人名字需要被截断掉")).toBe(ascii);
     expect(subjectColumn("a-very-long-ascii-sender-address@example.com")).toBe(ascii);

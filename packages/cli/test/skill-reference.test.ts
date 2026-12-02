@@ -3,12 +3,6 @@ import { AGENT_HELP } from "@cli/agent-help";
 import { BEGIN, END, SKILL_REFERENCE } from "@cli/skill-reference";
 import { describe, expect, it } from "vitest";
 
-/**
- * The published skill carries a copy of `AGENT_HELP`, and a copy is a thing that
- * goes stale. This is the guard: a flag added to the CLI without regenerating
- * the reference fails here, rather than reaching an agent as documentation for a
- * surface that no longer exists.
- */
 describe("the skill's CLI reference", () => {
   it("is AGENT_HELP verbatim", () => {
     const contents = readFileSync(SKILL_REFERENCE, "utf8");
