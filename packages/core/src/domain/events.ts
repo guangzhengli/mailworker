@@ -5,32 +5,11 @@ import type { UnroutableReason } from "@core/domain/ingestion/address-resolution
 import type { ThreadId } from "@core/domain/mailbox/message-id";
 import type { Ulid } from "@core/domain/ulid";
 
-/**
- * Things that happened, as facts. Published through `EventBus`, which fans
- * them out to webhooks, to the realtime hub, to whoever is blocked in `wait`,
- * and to the audit log.
- *
- * The in-memory bus used in tests records these, so a use-case test can assert
- * on what the system *decided* rather than only on what it stored. That is most
- * of the value of having an event type at all.
- *
- * `type` strings are part of the public webhook contract — additive changes
- * only, never a rename.
- */
 interface EventBase {
   readonly accountId: AccountId;
   readonly occurredAt: Date;
 }
 
-/**
- * Every event about a send carries the caller's metadata back to them.
- *
- * This is the half of the feature that makes it worth having. A `metadata` you
- * can only read by fetching the delivery is a convenience; one that rides along
- * on the bounce webhook three days later is what lets a subscriber route that
- * bounce to the right tenant without a lookup — which is the only reason to have
- * attached it at send time.
- */
 interface DeliveryEventBase extends EventBase {
   readonly metadata: Readonly<Record<string, string>>;
 }
@@ -92,12 +71,6 @@ export type DomainEvent =
       readonly deliveryId: Ulid;
       readonly from: DeliveryStatus;
       readonly to: DeliveryStatus;
-      /**
-       * The provider event that caused this, or null when we moved it
-       * ourselves — an approval releasing a held send is a status change with
-       * nothing from the provider behind it. A subscriber filtering on bounces
-       * needs to be able to tell those apart.
-       */
       readonly deliveryEvent: DeliveryEventType | null;
       readonly recipient: EmailAddress | null;
     })

@@ -1,13 +1,5 @@
 import { DomainError } from "@core/domain/errors";
 
-/**
- * An RFC 5322 Message-ID, stored WITHOUT the angle brackets.
- *
- * Normalizing off the brackets at the boundary is what lets threading compare
- * ids from three different sources — an inbound `In-Reply-To` header, an
- * inbound `References` list, and an id we generated ourselves for an outbound
- * message — without every comparison site remembering to strip them.
- */
 export type RfcMessageId = string & { readonly __brand: "RfcMessageId" };
 
 /**
@@ -49,11 +41,6 @@ export const RfcMessageId = {
     return `<${id}>`;
   },
 
-  /**
-   * Parse a `References:` header into ordered ids, oldest first.
-   * Unparseable entries are dropped rather than failing the whole message —
-   * a malformed References must never block ingestion.
-   */
   parseReferences(header: string): RfcMessageId[] {
     return header
       .split(/\s+/)

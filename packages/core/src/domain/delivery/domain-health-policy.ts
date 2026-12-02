@@ -1,22 +1,3 @@
-/**
- * Whether a domain is actually configured to send and receive mail as us.
- *
- * This is what `mailworker doctor` is built on, and it is the one thing every
- * reference project either skips or reduces to "did the API call succeed". The
- * failures it catches are the ones that cost a day: mail that silently goes to
- * spam because there is no DMARC record, or an inbox that never receives
- * anything because MX still points at the old host.
- *
- * Pure functions over records someone else fetched. Nothing here does I/O, so
- * every judgement below is testable against a string, and the DNS lookup is a
- * port (`DnsResolver`) that a test replaces with a map.
- *
- * It lives in `delivery` although the MX check is about receiving. Every other
- * question it answers — SPF, DKIM, DMARC, verification status — is about
- * whether we can send, and splitting one policy across two directories to
- * satisfy a diagram would make the diagram tidier and the code worse.
- */
-
 export type CheckStatus = "pass" | "warn" | "fail" | "unknown";
 
 export interface Check {
@@ -39,13 +20,6 @@ export interface DomainDnsRecords {
 }
 
 export const DomainHealthPolicy = {
-  /**
-   * Inbound mail reaches Cloudflare at all.
-   *
-   * Checked by suffix rather than by exact host because Cloudflare hands out
-   * several `mx.cloudflare.net` names and adds more; pinning the list here
-   * would turn their routine change into our outage report.
-   */
   mx(records: readonly string[]): Check {
     if (records.length === 0) {
       return {
@@ -71,14 +45,6 @@ export const DomainHealthPolicy = {
     };
   },
 
-  /**
-   * SPF authorizes Cloudflare to send as this domain.
-   *
-   * A second SPF record is a hard failure, not a duplicate to clean up later:
-   * RFC 7208 says a receiver seeing two must return `permerror`, so having two
-   * is strictly worse than having none — it turns "unauthenticated" into
-   * "actively broken" at every receiver.
-   */
   spf(txt: readonly string[]): Check {
     const records = txt.filter((value) => value.toLowerCase().startsWith("v=spf1"));
     if (records.length === 0) {
@@ -109,14 +75,6 @@ export const DomainHealthPolicy = {
     return { name: "SPF", status: "pass", detail: record };
   },
 
-  /**
-   * DMARC tells receivers what to do when SPF and DKIM disagree with the From
-   * header — and, just as importantly, where to send reports.
-   *
-   * `p=none` is a warning rather than a pass. It is the correct place to start
-   * and the wrong place to stay: it authenticates nothing, so anyone can spoof
-   * the domain and the only consequence is a report nobody reads.
-   */
   dmarc(txt: readonly string[]): Check {
     const record = txt.find((value) => value.toLowerCase().startsWith("v=dmarc1"));
     if (record === undefined) {
@@ -138,15 +96,6 @@ export const DomainHealthPolicy = {
     return { name: "DMARC", status: "pass", detail: record };
   },
 
-  /**
-   * DKIM signs the message itself, which is what survives forwarding when SPF
-   * does not.
-   *
-   * `unknown` rather than `fail` when there is no selector to look up:
-   * Cloudflare manages the key, and its selector is not something we can derive
-   * from the domain name. Reporting a failure we cannot substantiate would
-   * train people to ignore this whole command.
-   */
   dkim(selector: string | null, txt: readonly string[]): Check {
     if (selector === null) {
       return {
@@ -168,14 +117,6 @@ export const DomainHealthPolicy = {
     return { name: "DKIM", status: "pass", detail: `${selector}._domainkey is published.` };
   },
 
-  /**
-   * Whether Cloudflare will accept a send to arbitrary recipients yet.
-   *
-   * Before verification a domain may only mail addresses already verified on
-   * the account (DESIGN §2.2), which is the single most confusing failure a new
-   * deployment hits: sending works in testing, against your own address, and
-   * then fails against a customer.
-   */
   sendingStatus(status: string): Check {
     if (status === "verified") {
       return { name: "Sending", status: "pass", detail: "Domain is verified for sending." };

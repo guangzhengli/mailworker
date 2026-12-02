@@ -17,11 +17,6 @@ export type DeliveryStatus =
   | "failed"
   | "rejected";
 
-/**
- * Who authored the send. A `console` delivery came from a human in the
- * dashboard, so it never enters the approval queue — the person sending is the
- * person who would approve it.
- */
 export type DeliverySource = "agent" | "console";
 
 /** The six event types Cloudflare Email Sending publishes to a queue. */
@@ -33,22 +28,6 @@ export type DeliveryEventType =
   | "rejected"
   | "complained";
 
-/**
- * Legal transitions. Anything absent here is a bug, not a runtime condition.
- *
- * `delivered -> complained` is the one non-obvious edge: a spam complaint
- * legitimately arrives minutes or days AFTER successful delivery, so `delivered`
- * is terminal for the delivery attempt but not for the message's fate.
- *
- * `deferred` carries the same outbound edges as `dispatched` because it IS a
- * dispatched message the provider has not finished with. Its two extra edges are
- * not hypothetical: the provider retries a deferred message, so a later attempt
- * can still draw a `rejected`, and a `complained` can arrive for a message whose
- * `delivered` event we never saw — queues are at-least-once and unordered, so
- * "we missed the success and only heard about the complaint" is a normal Tuesday
- * rather than a corruption. Leaving those out stranded such a delivery in
- * `deferred` forever, since every event that could move it was refused.
- */
 const TRANSITIONS: Readonly<Record<DeliveryStatus, readonly DeliveryStatus[]>> = {
   draft: ["pending_approval", "queued", "rejected"],
   pending_approval: ["queued", "rejected"],
@@ -70,13 +49,6 @@ const TERMINAL: ReadonlySet<DeliveryStatus> = new Set<DeliveryStatus>([
   "rejected",
 ]);
 
-/**
- * One delivery send attempt and everything we know about its fate.
- *
- * The message body itself is NOT here — it lives in the blob store under
- * `payloadKey`. This aggregate is the part we query, count against quota, and
- * transition, so keeping it small keeps those cheap.
- */
 export interface Delivery {
   readonly id: Ulid;
   readonly accountId: AccountId;
@@ -86,16 +58,6 @@ export interface Delivery {
   /** Set once the sent copy has been written to the message store. */
   readonly messageId: Ulid | null;
   readonly idempotencyKey: string | null;
-  /**
-   * Caller-defined key/value pairs, opaque to us, carried on every webhook
-   * event about this delivery.
-   *
-   * It lives on the aggregate rather than in the payload blob because that is
-   * where it has to be readable from: a bounce arriving three days later is
-   * handled by `recordEvent`, which loads the delivery row and never touches
-   * the payload. Metadata that could only be read by fetching a blob from R2
-   * would be metadata nobody could afford to put on an event.
-   */
   readonly metadata: Readonly<Record<string, string>>;
   readonly source: DeliverySource;
 
@@ -270,14 +232,6 @@ export const Delivery = {
     return { ...delivery, messageId, updatedAt: now };
   },
 
-  /**
-   * Fold in a provider delivery event.
-   *
-   * Deliberately does NOT throw on a stale or illegal event: this runs in a
-   * Queues consumer, where throwing means retry, and retrying an
-   * out-of-order event would retry forever. Unapplicable events are reported
-   * and dropped.
-   */
   applyDeliveryEvent(
     delivery: Delivery,
     event: { type: DeliveryEventType; occurredAt: Date; detail?: string | null },

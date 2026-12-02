@@ -1,13 +1,3 @@
-/**
- * Stop agents from mailing each other forever.
- *
- * This ships in M1, not later. An agent that reads its inbox and replies
- * automatically can trivially form a cycle with another such agent — or with a
- * vacation autoresponder — and Cloudflare's daily send quota ramps with sender
- * reputation, so the first runaway loop costs both the quota and the domain's
- * standing. Reputation damage is not something you can refund.
- */
-
 export type LoopReason =
   | "references_too_deep"
   | "too_many_exchanges"
@@ -22,12 +12,6 @@ export interface LoopVerdict {
 
 const OK: LoopVerdict = { looping: false, reason: null, detail: null };
 
-/**
- * Cloudflare truncates `References` at 100 entries, so a chain approaching that
- * is already pathological. We stop at half of it: legitimate human threads
- * essentially never pass 50, and the headroom keeps us clear of the provider's
- * own ceiling.
- */
 export const MAX_REFERENCES_DEPTH = 50;
 
 export const MAX_EXCHANGES_PER_WINDOW = 10;
@@ -88,9 +72,6 @@ export const LoopBreakerPolicy = {
       };
     }
 
-    // An automated reply to an automated message is the classic two-bot loop.
-    // A human replying to an autoresponder is fine, so this only trips when both
-    // sides are machines.
     if (input.automated && LoopBreakerPolicy.isAutomated(input.inboundAutoSubmitted)) {
       return {
         looping: true,

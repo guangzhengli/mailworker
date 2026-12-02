@@ -1,17 +1,3 @@
-/**
- * The domain, as four bounded contexts plus the vocabulary they share.
- *
- * The dependency direction is one-way and enforced by `test/architecture.test.ts`:
- *
- *     identity  ←  mailbox  ←  ingestion
- *                     ↑
- *                  delivery
- *
- * Read a context's own `index.ts` to learn what it is for. Nothing below the
- * contexts may import one, which is what keeps `errors`/`events`/`ulid` from
- * quietly becoming a fifth context.
- */
-
 export * from "@core/domain/blob-keys";
 export * from "@core/domain/delivery";
 export * from "@core/domain/email-address";

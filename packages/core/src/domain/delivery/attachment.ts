@@ -1,42 +1,16 @@
 import { SENDING_LIMITS } from "@core/domain/delivery/sending-limits";
 import { DomainError, invalidArgument } from "@core/domain/errors";
 
-/**
- * An outbound attachment as it travels through the send path: base64, not bytes.
- *
- * The encoding is not incidental. A send is accepted at one moment and dispatched
- * at another, with an R2 blob and a queue hop in between, and that blob is JSON
- * (`encodePayload`). Bytes do not survive `JSON.stringify`, so something has to
- * be base64 somewhere; keeping it base64 from the API boundary all the way to
- * `dispatch` means exactly one decode, at the point where the transport actually
- * wants an `ArrayBuffer`, instead of a decode-and-re-encode on either side of the
- * queue.
- *
- * The cost is that every size we reason about is a size of the DECODED content —
- * see `byteLength`, which computes it without doing the decode.
- */
 export interface AttachmentSpec {
   readonly filename: string;
   readonly mime: string;
   /** Base64. `Attachment.decode` is the only thing that should undo this. */
   readonly content: string;
-  /**
-   * True for an image referenced from the HTML body as `cid:<contentId>`.
-   * An inline part with no `contentId` is unreferenceable, so it is stored as
-   * an ordinary attachment instead.
-   */
   readonly inline: boolean;
   readonly contentId: string | null;
 }
 
 export const Attachment = {
-  /**
-   * Decoded size, computed from the base64 length rather than by decoding.
-   *
-   * The size gate runs on every send, including the ones it is about to refuse
-   * for being too big. Decoding first would mean allocating the 20 MiB we are
-   * refusing in order to discover that we are refusing it.
-   */
   byteLength(base64: string): number {
     const padding = base64.endsWith("==") ? 2 : base64.endsWith("=") ? 1 : 0;
     return Math.floor((base64.length * 3) / 4) - padding;
@@ -55,19 +29,6 @@ export const Attachment = {
     return bytes;
   },
 
-  /**
-   * The whole-message size check, run before anything is stored or queued.
-   *
-   * Local refusal rather than letting Cloudflare answer `E_CONTENT_TOO_LARGE`:
-   * a rejected send still costs a round trip and a row in the timeline, and the
-   * caller learns nothing from a provider error that our own limit could have
-   * named. Same reasoning as the recipient cap — see `sending-limits.ts`.
-   *
-   * The estimate is deliberately the honest one: base64 in transit inflates an
-   * attachment by a third, and the provider measures the encoded message. Using
-   * the decoded size here would accept messages that are under 5 MiB in our
-   * arithmetic and over it in Cloudflare's.
-   */
   enforceMessageSize(input: {
     readonly text: string | null;
     readonly html: string | null;
@@ -132,12 +93,6 @@ export const Attachment = {
   },
 } as const;
 
-/**
- * Headers, MIME boundaries and the part preambles, none of which are known until
- * the message is built. A flat allowance is enough: it only has to keep a message
- * that is a few bytes under the limit from becoming a few bytes over it once
- * assembled.
- */
 const ENVELOPE_OVERHEAD_BYTES = 4 * 1024;
 
 function utf8Length(value: string): number {

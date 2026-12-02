@@ -6,15 +6,6 @@ import type { Ulid } from "@core/domain/ulid";
 
 export type InboxKind = "ephemeral" | "persistent";
 
-/**
- * A receiving address we own.
- *
- * Note what is NOT here: any Cloudflare Email Routing rule. Inboxes are resolved
- * inside the Worker against a single catch-all rule, because routing rules cap
- * at 200 per domain. Creating an inbox is a database write and
- * nothing else — which is also why creating ten thousand of them for a test run
- * is fine.
- */
 export interface Inbox {
   readonly id: Ulid;
   readonly accountId: AccountId;
@@ -136,11 +127,6 @@ export const Inbox = {
     return inbox.deletedAt !== null;
   },
 
-  /**
-   * An expired inbox goes read-only rather than vanishing: a test that times out
-   * a second after its inbox expired should get "expired", not "not found", so
-   * the failure is diagnosable. RetentionPolicy decides when it truly goes away.
-   */
   canReceive(inbox: Inbox, now: Date): boolean {
     return !Inbox.isDeleted(inbox) && !Inbox.isExpired(inbox, now);
   },

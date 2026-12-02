@@ -21,12 +21,6 @@ export interface SendPolicyInput {
   readonly scopes: readonly Scope[];
   /** The environment's send semantics. `test` makes the allowlist mandatory. */
   readonly mode: AccountMode;
-  /**
-   * Null when the credential is not bound to an agent identity. Gate 2 then
-   * allows the send only for `admin`, which cannot be bound by construction —
-   * for anything else an unbound credential is a misconfiguration, not a
-   * permission level.
-   */
   readonly identity: AgentIdentity | null;
   readonly from: EmailAddress;
   readonly recipients: readonly EmailAddress[];
@@ -37,19 +31,6 @@ export interface SendPolicyInput {
   readonly loop: LoopVerdict;
 }
 
-/**
- * The seven gates between an agent and the outside world, then the approval hold.
- *
- * Ordering is deliberate. Approval is evaluated LAST, after every rejecting
- * gate: if a send would be refused anyway, an agent should get that refusal
- * immediately rather than a human being paged to approve something that is
- * going to fail. Approval queues only stay useful if everything in them is
- * actually sendable.
- *
- * Cheap and unambiguous checks come first (scope, identity) so that a
- * misconfigured caller gets a precise error without us consulting the
- * suppression list or counting quota.
- */
 export const SendPolicy = {
   evaluate(input: SendPolicyInput): SendDecision {
     if (!Scope.satisfies(input.scopes, "message:send")) {
@@ -58,19 +39,6 @@ export const SendPolicy = {
       });
     }
 
-    // Gates 3, 4 and 6 are all properties OF an identity, so an unbound
-    // credential does not merely have generous limits, it skips those gates
-    // entirely: any From address, any recipient, unlimited volume. `--identity`
-    // is an optional flag on `keys create`, which made forgetting it the
-    // difference between a metered agent and an unmetered one — with no error at
-    // any point to say so.
-    //
-    // `admin` is exempt because an admin key cannot be bound to an identity by
-    // construction (it could edit that identity's own quota, so the metering
-    // would be optional for the thing being metered — see IdentityService).
-    // Metering the principal that can rewrite the meter is theatre; the honest
-    // split is that `admin` is a human with the keys to the deployment, and
-    // every credential handed to an agent carries an identity.
     if (input.identity === null && !Scope.satisfies(input.scopes, "admin")) {
       return reject(
         "forbidden",

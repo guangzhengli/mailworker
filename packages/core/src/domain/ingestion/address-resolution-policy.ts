@@ -3,15 +3,6 @@ import { AddressPattern } from "@core/domain/email-address";
 import type { MailboxAddress } from "@core/domain/mailbox/mailbox-address";
 import type { Ulid } from "@core/domain/ulid";
 
-/**
- * What to do with mail for an address that has no inbox.
- *
- * - `reject`  — refuse it. The safe default.
- * - `store`   — file it under a designated quarantine inbox.
- * - `autocreate` — mint an ephemeral inbox on the fly, if the local part matches
- *   `autocreatePattern`. Powerful for test fleets, and an open door for abuse if
- *   the pattern is loose, which is why it is off unless explicitly configured.
- */
 export type CatchAllMode = "reject" | "store" | "autocreate";
 
 export interface DomainRouting {
@@ -21,18 +12,7 @@ export interface DomainRouting {
   readonly catchAllInboxId: Ulid | null;
   /** Required by `autocreate`; e.g. `agent-*@mail.example.com`. */
   readonly autocreatePattern: string | null;
-  /**
-   * `unverified` | `pending` | `verified`. Until verified, Cloudflare only
-   * accepts mail to addresses already verified on the account (DESIGN §2.2) —
-   * which is why `doctor` reports it rather than leaving someone to discover it
-   * the first time they mail a customer.
-   */
   readonly sendingStatus: string;
-  /**
-   * The DKIM selector Cloudflare published, when the domain is verified. Null
-   * means there is nothing to look up, which `doctor` reports as unknown rather
-   * than as a failure it cannot substantiate.
-   */
   readonly dkimSelector: string | null;
 }
 
@@ -64,18 +44,6 @@ export interface ResolveAddressInput {
   readonly routing: DomainRouting | null;
 }
 
-/**
- * Turn a recipient address into an inbox.
- *
- * This is what lets us run on a SINGLE Cloudflare catch-all routing rule
- * instead of one rule per address — routing rules cap at 200 per domain, so
- * per-address rules put a hard ceiling on the product.
- *
- * Note there is no separate subaddressing branch: `MailboxAddress.parse` already
- * stripped `+tag` into `matchKey`, so `agent-7+run42@x` and `agent-7@x` produce
- * the same lookup and the tag survives as a label. Pushing that into the value
- * object is what keeps this function down to three cases.
- */
 export const AddressResolutionPolicy = {
   resolve(input: ResolveAddressInput): AddressResolution {
     const { recipient, routing } = input;

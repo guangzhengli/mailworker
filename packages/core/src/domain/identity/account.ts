@@ -1,11 +1,6 @@
 import { invalidArgument } from "@core/domain/errors";
 import type { AccountId } from "@core/domain/identity/account-id";
 
-/**
- * A project groups the environments that belong to one deployment. Environments
- * are accounts, so every existing `account_id` filter is already the isolation
- * boundary between them.
- */
 export type ProjectId = string & { readonly __brand: "ProjectId" };
 
 const PROJECT_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/;
@@ -91,21 +86,6 @@ export const Account = {
     return mode === "test";
   },
 
-  /**
-   * One prefix per mode, because the three modes are not two.
-   *
-   * `sandbox` and `test` used to share `mw_test`, which made the token unable
-   * to answer the only question anyone asks it in a hurry: does this thing send
-   * real mail? A sandbox key sends nothing outside the deployment; a test key
-   * sends for real and merely insists on the identity's recipient allowlist.
-   * Pasting one where the other was meant is the difference between a no-op and
-   * mail arriving in someone's inbox, and a prefix that reads the same in both
-   * cases cannot warn anybody.
-   *
-   * Keys minted before this returns `mw_test` for a sandbox environment keep
-   * working: authentication looks the prefix up as stored rather than deriving
-   * it from the mode, so this changes what is minted next, not what is valid.
-   */
   keyPrefix(mode: AccountMode): KeyPrefix {
     if (mode === "live") return "mw_live";
     return mode === "sandbox" ? "mw_sbx" : "mw_test";

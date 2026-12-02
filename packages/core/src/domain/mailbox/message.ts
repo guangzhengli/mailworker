@@ -24,11 +24,6 @@ export interface AttachmentMeta {
   readonly storageKey: string;
 }
 
-/**
- * A stored message, inbound or outbound. One table, one shape: an agent asking
- * "what happened in this conversation" should not have to union two schemas, and
- * threading has to resolve across both directions anyway.
- */
 export interface Message {
   /** ULID — primary key AND pagination cursor. Ordered by arrival. */
   readonly id: Ulid;
@@ -38,24 +33,12 @@ export interface Message {
   readonly identityId: Ulid | null;
 
   readonly rfcMessageId: RfcMessageId;
-  /**
-   * Normalized SMTP RCPT TO for this inbound placement. This is deliberately
-   * separate from the untrusted MIME `To:` header: catch-all routes and +tags
-   * can place the same RFC message in one inbox more than once legitimately.
-   * Outbound archive copies have no single envelope recipient and store null.
-   */
   readonly envelopeRecipient: EmailAddress | null;
   readonly threadId: ThreadId;
   readonly direction: Direction;
   /** How these bytes entered the runtime. Never inferred from their content. */
   readonly origin: MessageOrigin;
 
-  /**
-   * The raw `From` header, display name preserved
-   * (e.g. `"Cloudflare" <noreply@notify.cloudflare.com>`).
-   * This is the HEADER, not the SMTP envelope sender — for VERP/bounce senders
-   * those differ, and a reply must be addressed to the header.
-   */
   readonly fromHeader: string;
   /** Bare address extracted from `fromHeader`. Null if it was unparseable. */
   readonly from: EmailAddress | null;
@@ -78,13 +61,6 @@ export interface Message {
 
   /** The `+tag` the message was addressed to, if any. */
   readonly tag: string | null;
-  /**
-   * The `Auto-Submitted` header (RFC 3834), verbatim.
-   *
-   * Stored specifically so LoopBreakerPolicy can see it when we later reply:
-   * without it, deciding "is this an automated reply to an automated message"
-   * would need a re-parse of the raw MIME on every send.
-   */
   readonly autoSubmitted: string | null;
   /** Blob store key of the original MIME. Null only if storage failed. */
   readonly rawKey: string | null;
@@ -97,11 +73,6 @@ export interface Message {
   readonly labels: readonly string[];
   readonly listId: string | null;
   readonly unsubscribe: Unsubscribe | null;
-  /**
-   * The `Date` header. DISPLAY ONLY — never sort by this. A message with a
-   * three-year-old Date arriving today would insert mid-sequence and invalidate
-   * every cached cursor. Sort by `id`.
-   */
   readonly sentAt: Date | null;
   readonly receivedAt: Date;
 }
@@ -159,16 +130,6 @@ export interface CreateMessageInput {
 
 export const PREVIEW_LENGTH = 160;
 
-/**
- * How much of a body a preview is allowed to read.
- *
- * This exists so a list query does not have to load bodies. A store backed by a
- * real database selects `substr(body_text, 1, PREVIEW_SOURCE_LENGTH)` instead of
- * the column — the difference between a few kilobytes and several megabytes for
- * one page of fifty messages. Declaring the bound here rather than in the
- * adapter is what lets the in-memory store produce a byte-identical preview, so
- * the two implementations stay interchangeable.
- */
 export const PREVIEW_SOURCE_LENGTH = 4000;
 /** Bounds decoded header metadata retained beside the byte-exact raw MIME. */
 export const MAX_STORED_HEADER_BYTES = 8 * 1024;
@@ -256,11 +217,6 @@ export const Message = {
     return Message.previewFrom(message.bodyText, length);
   },
 
-  /**
-   * The preview rule itself, over a body that a store may already have
-   * truncated to `PREVIEW_SOURCE_LENGTH`. Truncating again here is what makes
-   * that pre-truncation invisible: both callers get the same answer.
-   */
   previewFrom(bodyText: string | null, length = PREVIEW_LENGTH): string {
     const collapsed = (bodyText ?? "")
       .slice(0, PREVIEW_SOURCE_LENGTH)

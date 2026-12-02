@@ -1,8 +1,3 @@
-/**
- * Domain errors carry a stable `code`. Interface layers map that code to an
- * HTTP status and a CLI exit code, so an agent can branch on it forever without
- * parsing prose. Never change a code once released; add a new one instead.
- */
 export type DomainErrorCode =
   | "invalid_email_address"
   | "invalid_ulid"

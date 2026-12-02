@@ -1,20 +1,5 @@
 import { Inbox } from "@core/domain/mailbox/inbox";
 
-/**
- * When does an expired inbox actually go away?
- *
- * Expiry and deletion are separate on purpose. A test that times out one second
- * after its inbox expired should be told "expired", not "not found" — the first
- * is diagnosable, the second sends someone hunting a bug that isn't there. So an
- * expired inbox goes read-only, stays queryable for the grace period, and only
- * then gets erased.
- *
- * Erasure is two-phase because D1 and R2 cannot be written atomically together:
- * drop the rows first, then sweep the blobs. A blob whose row is already gone is
- * an orphan the sweeper collects; a row whose blob is already gone would be a
- * message that renders as an error, which is worse.
- */
-
 export const DEFAULT_GRACE_PERIOD_MS = 24 * 60 * 60 * 1000;
 
 export type RetentionAction =

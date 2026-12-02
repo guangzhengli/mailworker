@@ -17,20 +17,7 @@ export interface EventBus {
   publish(events: readonly DomainEvent[]): Promise<void>;
 }
 
-/**
- * The rendezvous behind `GET /v1/messages/wait` and `mailworker wait`.
- *
- * Implemented with a Durable Object in production: a long poll needs somewhere
- * with an addressable identity for the ingest path to notify, and polling D1 in a
- * loop would both cost more and add latency to exactly the operation whose whole
- * value is being fast.
- */
 export interface Waiter {
-  /**
-   * Block until a matching message arrives or the timeout elapses.
-   * Resolves null on timeout — a timeout is an expected outcome here, not an
-   * error, and the CLI turns it into exit code 4.
-   */
   wait(ctx: Caller, criteria: WaitCriteria, timeoutMs: number): Promise<Message | null>;
   /** Called by the ingest path after a message is durably stored. */
   notify(ctx: Caller, message: Message): Promise<void>;
@@ -41,13 +28,6 @@ export interface ParsedInbound {
   readonly rfcMessageId: RfcMessageId | null;
   /** Decoded display form, e.g. `"Alice" <alice@corp.com>`. */
   readonly fromHeader: string;
-  /**
-   * The bare sender address.
-   *
-   * Supplied by the parser rather than re-extracted from `fromHeader`: the
-   * parser already resolved it properly (including address groups), so parsing
-   * a rendered string back apart would only lose information.
-   */
   readonly from: EmailAddress | null;
   readonly toHeader: string;
   readonly to: readonly EmailAddress[];

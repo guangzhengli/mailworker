@@ -4,14 +4,6 @@ import type { AccountId } from "@core/domain/identity/account-id";
 import type { Scope } from "@core/domain/identity/scope";
 import type { Ulid } from "@core/domain/ulid";
 
-/**
- * A bearer credential. Only the hash is stored; the plaintext is shown once at
- * creation and never again.
- *
- * Generating and hashing the secret needs randomness and a digest, so it lives
- * behind `Secrets` — this entity only holds the result and decides
- * whether the key is still usable.
- */
 export interface ApiKey {
   readonly id: Ulid;
   readonly accountId: AccountId;
@@ -42,20 +34,6 @@ export interface CreateApiKeyInput {
 
 export const API_KEY_PREFIX = "mw";
 
-/**
- * The token format: `mw_<mode>_<public>_<secret>`.
- *
- * The public head is stored in the clear and indexed, so authenticating is one
- * lookup rather than a hash comparison against every key — and a token leaked
- * into a log identifies which key to revoke without holding anything that could
- * authenticate. The mode in the middle makes pasting the wrong environment's key
- * visible at a glance: `mw_live` reaches real people, `mw_sbx` cannot leave the
- * deployment, `mw_test` sends for real behind a recipient allowlist.
- *
- * `test` stays in the pattern for keys minted before `sandbox` got a prefix of
- * its own — they are still valid credentials, and authentication resolves a key
- * by the prefix stored on its row rather than by re-deriving one.
- */
 export const ApiKeyToken = {
   PATTERN: /^(mw_(?:live|sbx|test)_(?:[0-9a-f]{6}|[0-9a-f]{16}))_([0-9a-f]{32,128})$/,
 

@@ -1,15 +1,5 @@
 import { DomainError } from "@core/domain/errors";
 
-/**
- * A ULID: 26 chars of Crockford base32, lexicographically sortable by
- * generation time. Used as the primary key AND the pagination cursor for
- * messages.
- *
- * This module only *validates and compares*. Generation needs a clock, entropy
- * and — because a ULID is our pagination cursor — monotonicity within a single
- * millisecond, none of which belong in a pure domain. It lives behind
- * `IdGenerator`, whose production adapter delegates to the `ulid` package.
- */
 export type Ulid = string & { readonly __brand: "Ulid" };
 
 const ULID_LENGTH = 26;

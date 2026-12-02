@@ -1,10 +1,3 @@
-/**
- * What the receiving MTA reported about the sender: SPF, DKIM, DMARC.
- *
- * Pure data. Whether that adds up to "trusted" is a judgement, and judgements
- * live in the ingestion context — see `SenderTrust`.
- */
-
 export type AuthResult =
   | "pass"
   | "fail"
@@ -37,11 +30,6 @@ export const UNKNOWN_SENDER_AUTH: SenderAuth = {
   dmarc: "unknown",
 };
 
-/**
- * Why we did or did not believe the sender. Stored verbatim on every message,
- * so it lives with the data; the rule that PRODUCES it is `SenderTrust`, in the
- * ingestion context, and can change without a migration.
- */
 export type TrustReason =
   | "dmarc_pass"
   | "spf_dkim_pass"
@@ -55,14 +43,6 @@ export const SenderAuth = {
     return KNOWN_RESULTS.has(value) ? (value as AuthResult) : "unknown";
   },
 
-  /**
-   * Read an `Authentication-Results` header, e.g.
-   * `mx.cloudflare.net; spf=pass ...; dkim=pass ...; dmarc=fail ...`
-   *
-   * Only the first occurrence of each method is taken: a relay may prepend its
-   * own results, and a forged downstream `dkim=pass` must not override the
-   * verdict recorded by the host that actually did the check.
-   */
   fromHeader(header: string | null | undefined): SenderAuth {
     if (!header) return UNKNOWN_SENDER_AUTH;
     const read = (method: "spf" | "dkim" | "dmarc"): AuthResult => {

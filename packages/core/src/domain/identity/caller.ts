@@ -4,13 +4,6 @@ import type { AccountId } from "@core/domain/identity/account-id";
 import { Scope } from "@core/domain/identity/scope";
 import type { Ulid } from "@core/domain/ulid";
 
-/**
- * Who is making this request, and against which environment.
- *
- * Threaded explicitly through every port call rather than stashed in an
- * async-local: making it a parameter is what stops a query forgetting to filter
- * by tenant, and an environment IS a tenant here.
- */
 export interface Caller {
   readonly accountId: AccountId;
   readonly projectId: ProjectId;
@@ -31,11 +24,6 @@ export interface SystemCallerInput {
 }
 
 export const Caller = {
-  /**
-   * The deployment acting on its own behalf: inbound mail, a queue consumer, a
-   * cron sweep. It carries `admin` because there is nobody to ask for a narrower
-   * grant, and the `subject` is required so the audit trail can tell these apart.
-   */
   system(input: SystemCallerInput): Caller {
     return {
       accountId: input.accountId,

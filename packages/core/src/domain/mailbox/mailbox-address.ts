@@ -1,15 +1,6 @@
 import { EmailAddress } from "@core/domain/email-address";
 import { DomainError } from "@core/domain/errors";
 
-/**
- * An address decomposed for routing: `agent-7+run42@mail.example.com` becomes
- * localPart `agent-7`, tag `run42`, domain `mail.example.com`.
- *
- * `matchKey` is the tag-stripped, fully lowercased form used to look an inbox
- * up. Lowercasing the local part is OUR policy for OUR inboxes (see the note on
- * EmailAddress) — it means `Agent-7@` and `agent-7@` land in the same inbox,
- * which is what every caller expects and what avoids near-duplicate inboxes.
- */
 export interface MailboxAddress {
   readonly localPart: string;
   /** The `+tag` portion, if any. Carried through as a label on the message. */
@@ -17,11 +8,6 @@ export interface MailboxAddress {
   readonly domain: string;
   /** Tag-stripped, lowercased. The inbox lookup key. */
   readonly matchKey: EmailAddress;
-  /**
-   * Full envelope recipient, normalized according to our local routing policy.
-   * Unlike `matchKey`, this keeps the `+tag`: it is the stable identity of the
-   * SMTP RCPT TO placement, used to distinguish two routes into one inbox.
-   */
   readonly routeKey: EmailAddress;
   /** The address exactly as it arrived (tag included, original case). */
   readonly original: EmailAddress;

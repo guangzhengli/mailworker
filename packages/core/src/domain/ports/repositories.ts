@@ -25,11 +25,6 @@ import type {
   WebhookSubscription,
 } from "@core/domain";
 
-/**
- * Environments, which are accounts. Every lookup here happens before or beside a
- * `Caller` rather than under one, because resolving which environment a request
- * targets is what produces the `Caller` in the first place.
- */
 export interface AccountRepository {
   findById(id: AccountId): Promise<Account | null>;
   listByProject(projectId: ProjectId): Promise<Account[]>;
@@ -40,13 +35,6 @@ export interface InboxRepository {
   findById(ctx: Caller, id: Ulid): Promise<Inbox | null>;
   /** Looked up by the tag-stripped `matchKey`. */
   findByAddress(ctx: Caller, address: EmailAddress): Promise<Inbox | null>;
-  /**
-   * Insert, relying on the `(account_id, address)` unique constraint to settle
-   * who won. Returns `stored: false` when the address was already taken instead
-   * of throwing, because both callers race: two concurrent `POST /v1/inboxes`
-   * for the same address, and two inbound deliveries autocreating the same
-   * one. A read-then-write cannot decide this — both sides see it free.
-   */
   insert(ctx: Caller, inbox: Inbox): Promise<{ stored: boolean }>;
   update(ctx: Caller, inbox: Inbox): Promise<void>;
   /** Update selected settings on an existing, non-deleted inbox. */
@@ -66,26 +54,10 @@ export interface ListInboxesQuery extends PageRequest {
   readonly domain?: string;
   /** Internal resource grant attached by the service, never a public query field. */
   readonly identityId?: Ulid;
-  /**
-   * Exclude inboxes already expired at this instant. Soft-deleted ones are
-   * always excluded.
-   *
-   * A `Date` rather than an `activeOnly: boolean` because a repository must not
-   * read the clock: with the time passed in, "list what was live an hour ago" is
-   * a query rather than a race, and testing "list active inboxes" does not
-   * involve waiting for one to expire.
-   */
   readonly activeAt?: Date;
 }
 
 export interface MessageRepository {
-  /**
-   * Insert, relying on the
-   * `(account_id, inbox_id, envelope_recipient, rfc_message_id)` unique
-   * constraint for deduplication. One RFC message may legitimately target two
-   * local inboxes, two +tags, or two catch-all recipients; only a retry of the
-   * same envelope placement is a duplicate.
-   */
   insert(
     ctx: Caller,
     message: Message,
@@ -214,14 +186,6 @@ export interface DeliveryRepository {
   ): Promise<Delivery | null>;
   /** Correlates an inbound provider delivery event back to its send. */
   findByProviderMessageId(ctx: Caller, providerId: string): Promise<Delivery | null>;
-  /**
-   * Which environment a provider delivery event belongs to.
-   *
-   * Unscoped, and one of only three queries entitled to be: a provider event
-   * arrives from Cloudflare carrying its own message id and nothing that names
-   * an environment, so this is what produces the `Caller` the rest of the
-   * handling runs under. Safe because a provider message id is globally unique.
-   */
   resolveAccount(providerId: string): Promise<AccountId | null>;
   list(ctx: Caller, query: ListDeliveriesQuery): Promise<Page<Delivery>>;
   countSince(ctx: Caller, identityId: Ulid | null, since: Date): Promise<number>;
@@ -235,13 +199,6 @@ export interface DeliveryRepository {
    * already recorded, which is normal for an at-least-once queue.
    */
   appendDeliveryEvent(ctx: Caller, event: DeliveryEvent): Promise<boolean>;
-  /**
-   * Claim an event's remaining side effects.
-   *
-   * `processed` is the only state an at-least-once queue may acknowledge as a
-   * duplicate. `busy` means another attempt still owns a live lease, so the
-   * queue must retry instead of silently losing the event if that owner dies.
-   */
   claimDeliveryEvent(
     ctx: Caller,
     eventId: string,
@@ -287,15 +244,6 @@ export interface ListDeliveriesQuery extends PageRequest {
   readonly statusIn?: readonly DeliveryStatus[];
   readonly identityId?: Ulid;
   readonly source?: DeliverySource;
-  /**
-   * Full-text over the archived sent copy — subject, body, sender — or a
-   * substring of the envelope recipients.
-   *
-   * The two halves cover different rows on purpose. A sent copy is only written
-   * when a delivery is dispatched, so a send still queued or awaiting approval
-   * has no indexed text at all; its recipients are on the delivery row from the
-   * moment it is created, and are the only thing there is to match on.
-   */
   readonly q?: string;
 }
 
@@ -330,14 +278,6 @@ export interface IdentityRepository {
 }
 
 export interface ApiKeyRepository {
-  /**
-   * By public prefix; the caller then verifies the secret against the hash.
-   *
-   * The one deliberate exception to the Caller-first rule: this is how a
-   * context gets built in the first place, so there is nothing to pass yet. It
-   * looks across accounts by design, which is why the prefix must be globally
-   * unique and why nothing else in this file is allowed to do the same.
-   */
   findByPrefix(prefix: string): Promise<ApiKey | null>;
   insert(ctx: Caller, key: ApiKey): Promise<void>;
   update(ctx: Caller, key: ApiKey): Promise<void>;
@@ -358,21 +298,6 @@ export interface DomainRepository {
   /** Routing config for a hostname, or null if this deployment does not own it. */
   findRouting(ctx: Caller, domain: string): Promise<DomainRouting | null>;
   list(ctx: Caller): Promise<DomainRouting[]>;
-  /**
-   * Which environment receives mail for a hostname.
-   *
-   * Unscoped for the same reason as `DeliveryRepository.resolveAccount`:
-   * inbound mail arrives naming an address and nothing else, so the domain is
-   * what decides which environment it lands in. This is why environments want
-   * separate hostnames — `dev.mail.example.com` beside `mail.example.com`.
-   */
   resolveAccount(domain: string): Promise<AccountId | null>;
-  /**
-   * Register a hostname for this environment.
-   *
-   * A hostname belongs to exactly one environment, because `resolveAccount` is
-   * how inbound mail picks one and there is nothing to disambiguate with. The
-   * caller checks that before inserting.
-   */
   insert(ctx: Caller, routing: DomainRouting): Promise<void>;
 }

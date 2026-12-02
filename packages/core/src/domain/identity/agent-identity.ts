@@ -4,25 +4,12 @@ import { invalidArgument } from "@core/domain/errors";
 import type { AccountId } from "@core/domain/identity/account-id";
 import type { Ulid } from "@core/domain/ulid";
 
-/**
- * Who an agent is allowed to be, and how much rope it gets.
- *
- * This is the unit SendPolicy meters and the reason an agent sending email is
- * different from a human doing it: the limits are declared up front, by someone
- * else, and the agent cannot widen them.
- */
 export interface AgentIdentity {
   readonly id: Ulid;
   readonly accountId: AccountId;
   readonly name: string;
   /** Address glob this identity may put in `From`. Null means "any owned address". */
   readonly sendAs: string | null;
-  /**
-   * Address globs this identity may send TO. Null means unrestricted.
-   *
-   * An empty array is meaningfully different from null: it means "may send to
-   * nobody", which is a useful way to park an identity without deleting it.
-   */
   readonly recipientAllowlist: readonly string[] | null;
   /** Messages per rolling 24h. Null means only the account-level limit applies. */
   readonly dailySendQuota: number | null;
