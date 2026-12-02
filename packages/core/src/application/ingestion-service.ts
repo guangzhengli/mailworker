@@ -25,13 +25,6 @@ import type {
   MimeParser,
   Waiter,
 } from "@core/domain/ports";
-/**
- * ingestion — raw mail becomes a stored, threaded, trust-assessed message.
- *
- * One method today. It gets `inject` (replay a fixture through the same path)
- * as soon as the CLI lands, which is precisely why it is a service and not a
- * free function: the second entry point should not need a second file.
- */
 
 export interface IngestionDeps {
   readonly clock: Clock;
@@ -67,18 +60,6 @@ export const MAX_INBOUND_MESSAGE_BYTES = 25 * 1024 * 1024;
 
 export function createIngestionService(deps: IngestionDeps) {
   return {
-    /**
-     * The inbound path: raw MIME to a stored, threaded, trust-assessed message.
-     *
-     * Ordering here is not arbitrary. The raw bytes are archived BEFORE the row is
-     * inserted, so a message can never exist in the database with nothing behind
-     * `rawKey`; an orphaned blob (row insert fails after the put) is harmless and
-     * gets swept, while the reverse renders as a broken message forever.
-     *
-     * Deduplication is left to the unique constraint rather than a read-then-write:
-     * Email Routing can deliver the same message twice, and a check-then-insert
-     * would race with itself under concurrent retries.
-     */
     async ingest(ctx: Caller, input: IngestInboundEmailInput): Promise<IngestResult> {
       Caller.require(ctx, "message:inject");
       if (input.raw.byteLength > MAX_INBOUND_MESSAGE_BYTES) {
@@ -128,19 +109,9 @@ export function createIngestionService(deps: IngestionDeps) {
           expiresAt: Inbox.expiryFromTtl(now, DEFAULT_AUTOCREATE_TTL_MS),
           now,
         });
-        // Two deliveries to the same unknown address arrive at once — Email
-        // Routing retries, and a sender can fan out — so both autocreate the
-        // same inbox and one loses. Losing must not drop the mail: the message
-        // is a fact that already happened, so fall back to the inbox the winner
-        // wrote and file against that. `inbox.created` is only announced by the
-        // winner, or a subscriber counts one creation twice.
         const { stored } = await deps.inboxes.insert(ctx, inbox);
         if (!stored) {
           const existing = await deps.inboxes.findByAddress(ctx, inbox.address);
-          // Taken but unreadable means a soft-deleted row holds the address —
-          // the unique index spans it, `findByAddress` does not. That is the
-          // same "there is nowhere to file this" the deleted branch below
-          // reports, so it answers the same way rather than throwing.
           if (existing === null) {
             return { outcome: "inbox_unavailable", reason: "inbox_deleted" };
           }
@@ -174,9 +145,6 @@ export function createIngestionService(deps: IngestionDeps) {
         };
       }
 
-      // The HTTP injection endpoint is agent-facing; Email Routing itself uses
-      // an admin system caller. A bound key may only place fixtures in inboxes
-      // it owns, otherwise it could forge mail into another agent's wait stream.
       if (
         !Caller.has(ctx, "admin") &&
         ctx.identityId !== null &&
@@ -187,9 +155,6 @@ export function createIngestionService(deps: IngestionDeps) {
 
       const parsed = await deps.mimeParser.parse(input.raw);
       const messageUlid = deps.ids.ulid();
-      // A missing Message-ID is synthesized from the original bytes. Email
-      // Routing and queue consumers are at-least-once, so a random id would
-      // turn the same delivery into a new message on every retry.
       const rfcMessageId =
         parsed.rfcMessageId ??
         RfcMessageId.parse(`mw-${await deps.contentHasher.sha256(input.raw)}@${inbox.domain}`);
@@ -230,9 +195,6 @@ export function createIngestionService(deps: IngestionDeps) {
         inboxId: inbox.id,
         identityId: inbox.identityId,
         rfcMessageId,
-        // SMTP RCPT TO is adapter-attested. The MIME To header can be absent,
-        // spoofed, or name a different address (BCC/forwarding), so it cannot
-        // identify this placement for deduplication.
         envelopeRecipient: recipient.routeKey,
         threadId: thread.threadId,
         direction: "inbound",
@@ -262,9 +224,6 @@ export function createIngestionService(deps: IngestionDeps) {
         receivedAt: now,
       });
 
-      // Validate/build the D1 aggregate before creating any object. A hostile
-      // oversized subject must not leak raw/body/attachment blobs on every
-      // Email Routing retry.
       const writtenKeys: string[] = [];
       let stored: boolean;
       try {
@@ -287,9 +246,6 @@ export function createIngestionService(deps: IngestionDeps) {
         }
         ({ stored } = await deps.messages.insert(ctx, message, { bodyKey }));
       } catch (error) {
-        // D1 may have committed even when the response was lost. Re-read by
-        // the deterministic placement before deleting objects; a possible
-        // orphan is recoverable, a committed row pointing at deleted R2 is not.
         try {
           const committed = await deps.messages.findPlacement(
             ctx,
@@ -304,9 +260,6 @@ export function createIngestionService(deps: IngestionDeps) {
         throw error;
       }
       if (!stored) {
-        // These keys were minted for this placement, so deleting them cannot
-        // affect the original row that won the uniqueness race. Without this,
-        // every at-least-once redelivery leaks one raw object and every attachment.
         await deps.blobs.delete(ctx, writtenKeys);
         await deps.events.publish([
           ...events,
@@ -318,9 +271,6 @@ export function createIngestionService(deps: IngestionDeps) {
             inboxId: inbox.id,
           },
         ]);
-        // Storage may have committed but its first notify RPC failed. A
-        // redelivery is our durable chance to wake any listener that completed
-        // its initial look-back just before that commit.
         const winner = await deps.messages.findPlacement(
           ctx,
           inbox.id,

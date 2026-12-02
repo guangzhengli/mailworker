@@ -26,22 +26,6 @@ import type {
 } from "@core/domain/ports";
 import { beforeEach, describe, expect, it } from "vitest";
 
-/**
- * One behavioural suite, run against every implementation of the ports.
- *
- * The in-memory adapters exist so the whole system can be tested without
- * miniflare, a network or a Cloudflare account. That bargain only holds if they
- * behave like the real thing — a fake that quietly disagrees with D1 does not
- * make the suite fast, it makes it lie. So both run these same assertions:
- * `packages/core` against the in-memory adapters in ~200ms, `apps/web` against a
- * real D1 inside workerd.
- *
- * What goes in here is the behaviour both genuinely promise. Where they cannot
- * agree — FTS5 folds diacritics and an in-memory tokenizer does not — the
- * difference is documented at the implementation and left out of these
- * assertions, rather than papered over with a test loose enough to pass twice.
- */
-
 export interface ConformanceSubject {
   readonly inboxes: InboxRepository;
   readonly messages: MessageRepository;
@@ -57,11 +41,6 @@ export interface ConformanceSubject {
 export const CONFORMANCE_DOMAIN = "mail.example.com";
 const NOW = new Date("2026-07-01T12:00:00.000Z");
 
-/**
- * Two tenants, so every read can be checked for leaking across the boundary.
- * They share a project, which is exactly the environment case: sibling
- * environments must not see each other's rows either.
- */
 const ALICE: Caller = {
   accountId: AccountId.parse("alice"),
   projectId: ProjectId.DEFAULT,
@@ -151,10 +130,6 @@ export function runRepositoryConformance(
       });
 
       it("reports the loser of a duplicate address rather than throwing", async () => {
-        // Both callers of `insert` race for one address — two concurrent
-        // `POST /v1/inboxes`, or two inbound deliveries autocreating the same
-        // inbox. Whoever loses has to learn that from a return value; a raw
-        // constraint violation reaches the client as a 500 it cannot act on.
         const first = anInbox(`agent@${CONFORMANCE_DOMAIN}`);
         expect(await s.inboxes.insert(ALICE, first)).toEqual({ stored: true });
 
@@ -1116,9 +1091,6 @@ export function runRepositoryConformance(
           aDelivery({ identityId, createdAt: new Date(since.getTime() - 1000) }),
         );
 
-        // One counted: the rejection never left, and one is outside the window.
-        // Metering an agent for sends the policy itself refused would let a
-        // single misconfiguration burn a day's allowance with nothing delivered.
         expect(await s.deliveries.countSince(ALICE, identityId, since)).toBe(1);
       });
 
@@ -1289,9 +1261,6 @@ export function runRepositoryConformance(
         await s.identities.insert(ALICE, unrestricted);
         await s.identities.insert(ALICE, parked);
 
-        // `null` means "may send anywhere"; `[]` means "may send nowhere". A
-        // store that collapsed one into the other would either muzzle an agent
-        // or unleash one.
         expect((await s.identities.findByName(ALICE, "free"))?.recipientAllowlist).toBeNull();
         expect((await s.identities.findByName(ALICE, "parked"))?.recipientAllowlist).toEqual(
           [],

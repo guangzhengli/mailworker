@@ -56,14 +56,6 @@ import type {
   WebhookRepository,
   WebhookSender,
 } from "@core/domain/ports";
-/**
- * delivery — the gates in front of a send, the network call, and the fate after.
- *
- * The three methods are one pipeline deliberately split at durable points:
- * `send` ends at `queued` with the policy decision and the payload already
- * stored, `dispatch` runs in the queue consumer, `recordEvent` folds in what
- * the provider says minutes or days later.
- */
 
 export interface DeliveryDeps {
   readonly clock: Clock;
@@ -98,21 +90,10 @@ export interface SendMessageRequest {
   readonly inReplyToMessageId?: string;
   readonly headers?: Record<string, string>;
   readonly attachments?: readonly AttachmentSpec[];
-  /**
-   * Caller-defined key/value pairs, echoed on the delivery and on every webhook
-   * event about it. Opaque to us on purpose: this is how a caller correlates a
-   * bounce three days later with the order, tenant or test run that caused the
-   * send, without us having to model any of those.
-   */
   readonly metadata?: Record<string, string>;
   readonly idempotencyKey?: string;
   /** True when a machine triggered this. Drives loop breaking and `Auto-Submitted`. */
   readonly automated?: boolean;
-  /**
-   * Who authored it. Set by the driving adapter, never by the caller's payload:
-   * `console` skips the approval hold, so accepting it over the wire would let
-   * an agent opt out of the queue by claiming to be a human.
-   */
   readonly source?: DeliverySource;
 }
 
@@ -121,13 +102,6 @@ export type SendResult =
   | { readonly outcome: "pending_approval"; readonly delivery: Delivery }
   | { readonly outcome: "duplicate"; readonly delivery: Delivery };
 
-/**
- * One message's fate inside a batch.
- *
- * `index` is on every item, including the failures, because the response is the
- * only thing correlating a result back to the message the caller submitted — and
- * a rejected message has no delivery id to correlate by.
- */
 export type BatchSendItem =
   | ({ readonly index: number } & SendResult)
   | {
@@ -241,10 +215,6 @@ const UNKNOWN_HANDOFF_REASON =
 
 export function createDeliveryService(deps: DeliveryDeps) {
   async function publishStagedDispatch(ctx: Caller, deliveryId: Ulid): Promise<void> {
-    // This row is a durable processing fact, not merely a D1-to-Queue hand-off.
-    // It stays until transport hand-off AND sent-copy archival complete. That
-    // lets cron recover a stopped consumer without ever repeating a successful
-    // provider call just because the local archive failed afterwards.
     await deps.dispatchQueue.enqueue(ctx, deliveryId);
   }
 
@@ -285,9 +255,6 @@ export function createDeliveryService(deps: DeliveryDeps) {
     });
     if (result === "inserted") return null;
 
-    // Another request won the idempotency race after our optimistic read. Its
-    // payload is keyed by its own delivery id, so this loser's blob is safe to
-    // remove and must not become permanent R2 garbage.
     await deps.blobs.delete(ctx, [payloadKey]);
     if (result === "quota_exceeded") {
       throw new DomainError(
@@ -333,9 +300,6 @@ export function createDeliveryService(deps: DeliveryDeps) {
   ): Promise<void> {
     if (existing.payloadKey === null) return;
     const bytes = await deps.blobs.get(ctx, existing.payloadKey);
-    // Retention may remove the old payload while the idempotency row remains.
-    // In that legacy case preserve retry safety; there is no body left to prove
-    // either equality or conflict.
     if (bytes === null) return;
     const payload = decodePayload(bytes);
 
@@ -389,16 +353,6 @@ export function createDeliveryService(deps: DeliveryDeps) {
   }
 
   const service = {
-    /**
-     * Everything between "an agent wants to send" and "it is safe to hand to a
-     * transport". Ends at `queued`; `dispatch` does the network call.
-     *
-     * Splitting there is what makes the send path retryable. The policy decision,
-     * the audit row and the payload are durable before anything leaves, so a failed
-     * dispatch is a retry against a recorded decision rather than a re-litigation of
-     * whether the send was allowed — and a crash mid-send cannot lose the fact that
-     * we accepted it.
-     */
     async send(ctx: Caller, input: SendMessageRequest): Promise<SendResult> {
       Caller.require(ctx, "message:send");
       const now = deps.clock.now();
@@ -426,9 +380,6 @@ export function createDeliveryService(deps: DeliveryDeps) {
         throw invalidArgument("A message needs `text`, `html`, or both.");
       }
 
-      // Before the reads below, not after: this needs no I/O to decide, and a
-      // 6 MiB attachment should not cost an inbox lookup and a quota count
-      // before being told it is too big.
       const attachments = input.attachments ?? [];
       Attachment.validateHeaders(input.headers ?? {});
       Attachment.enforceMessageSize({
@@ -455,9 +406,6 @@ export function createDeliveryService(deps: DeliveryDeps) {
           from,
         });
       }
-      // An identity-bound credential owns only inboxes explicitly assigned to
-      // that identity. Answer as if the address did not exist so the key cannot
-      // use the send endpoint as an oracle for another agent's resources.
       if (
         ctx.identityId !== null &&
         !Caller.has(ctx, "admin") &&
@@ -470,10 +418,6 @@ export function createDeliveryService(deps: DeliveryDeps) {
 
       const identity = await resolveIdentity(deps, ctx, inbox.identityId);
 
-      // An unbound/admin caller can legitimately send from an identity-owned
-      // inbox. Its optimistic lookup above cannot know that identity yet, so do
-      // the authoritative lookup now, before quota or policy changes could turn
-      // a harmless retry into a rejection.
       if (input.idempotencyKey !== undefined && identity?.id !== resourceIdentity(ctx)) {
         const existing = await deps.deliveries.findByIdempotencyKey(
           ctx,
@@ -603,10 +547,6 @@ export function createDeliveryService(deps: DeliveryDeps) {
         now,
       });
 
-      // A console send is a human at the keyboard, so the approval hold does not
-      // apply: the queue exists to put a second principal between an agent and
-      // the outside world, and here the sender IS that second principal. Every
-      // rejecting gate above still ran.
       if (decision.kind === "require_approval" && source === "console") {
         delivery = Delivery.enqueue(delivery, now);
         const duplicate = await persistNewDelivery(
@@ -685,24 +625,6 @@ export function createDeliveryService(deps: DeliveryDeps) {
       return { outcome: "queued", delivery };
     },
 
-    /**
-     * Many messages in one call, each judged on its own.
-     *
-     * Two decisions here are load-bearing.
-     *
-     * **Sequential, not `Promise.all`.** Three of the seven gates — quota, the
-     * loop breaker, and the suppression list — read counts that the sends before
-     * them have just changed. Run concurrently, a hundred messages would all read
-     * the same pre-batch count and a quota with one message of room left would
-     * admit all hundred. The gates are only meaningful if each send sees the
-     * effect of its predecessors, and that means one at a time.
-     *
-     * **Partial success, not all-or-nothing.** A batch of 100 where recipient 37
-     * is suppressed sends the other 99 and reports the one. Failing the whole
-     * batch would be the wrong trade in both directions: mail that was fine goes
-     * unsent, and there is nothing to roll back the ones already handed to the
-     * transport anyway. The caller gets an item per message and decides.
-     */
     async sendBatch(
       ctx: Caller,
       messages: readonly SendMessageRequest[],
@@ -724,10 +646,6 @@ export function createDeliveryService(deps: DeliveryDeps) {
         try {
           items.push({ index, ...(await service.send(ctx, message)) });
         } catch (error) {
-          // A domain error is this message's verdict and belongs in its slot.
-          // Anything else is the deployment failing rather than the message
-          // being wrong, and turning that into a per-item result would report
-          // 99 successes for a batch that never ran.
           if (!isDomainError(error)) throw error;
           items.push({
             index,
@@ -741,18 +659,6 @@ export function createDeliveryService(deps: DeliveryDeps) {
       return items;
     },
 
-    /**
-     * Hand a queued message to the transport, then archive our own copy.
-     *
-     * Runs in the Queues consumer, which shapes the error handling: a retryable
-     * transport failure THROWS, because that is how the queue is told to retry. A
-     * permanent failure does not throw — it records `failed` and returns, since
-     * retrying a rejected recipient just burns quota.
-     *
-     * The sent copy is stored after a successful dispatch rather than before. If the
-     * order were reversed, a failed send would leave a message in the mailbox that
-     * was never actually sent, which is the one lie a mail log must not tell.
-     */
     async dispatch(ctx: Caller, input: DispatchDeliveryRequest): Promise<DispatchOutcome> {
       const now = deps.clock.now();
       const delivery = await deps.deliveries.findById(ctx, Ulid.parse(input.deliveryId));
@@ -762,11 +668,6 @@ export function createDeliveryService(deps: DeliveryDeps) {
         });
       }
 
-      // A provider hand-off may succeed before our sent-copy archive does. A
-      // queue retry repairs that archive from the durable payload, but it must
-      // never call the transport again. `providerMessageId !== null` is the
-      // durable proof that hand-off already happened, even if a later provider
-      // event advanced the status beyond `dispatched` in the meantime.
       const repairingArchive =
         delivery.status !== "queued" &&
         delivery.status !== "dispatching" &&
@@ -783,9 +684,6 @@ export function createDeliveryService(deps: DeliveryDeps) {
           return { outcome: "skipped", reason: "already claimed by another consumer" };
         }
       }
-      // `send` guarantees both of these; a violation means the row was written
-      // by something else, and fabricating a value would attach the sent copy to an
-      // inbox that does not exist.
       if (delivery.inboxId === null) {
         const reason = "outbound message has no originating inbox";
         const failed = Delivery.fail(claimed, reason, now);
@@ -809,11 +707,6 @@ export function createDeliveryService(deps: DeliveryDeps) {
       }
       const payload = decodePayload(bytes);
 
-      /**
-       * The one decode. Both the transport and the archived `.eml` want the same
-       * bytes, so they are produced once and shared rather than each decoding the
-       * base64 — a 5 MiB attachment decoded twice is 10 MiB of a Worker's 128 MiB.
-       */
       const attachments = (payload.attachments ?? []).map((spec) => ({
         filename: spec.filename,
         mime: spec.mime,
@@ -877,15 +770,9 @@ export function createDeliveryService(deps: DeliveryDeps) {
         ? delivery
         : Delivery.markDispatched(claimed, result.providerMessageId, now);
 
-      // Persist the provider hand-off before archive work. Once the external
-      // side effect succeeded, a later MIME/R2/D1 failure must never make a
-      // queue retry send the email again.
       if (!repairingArchive) {
         const persisted = await deps.deliveries.updateIfStatus(ctx, dispatched, "dispatching");
         if (!persisted) {
-          // The external side effect happened, but another recovery path moved
-          // the lease meanwhile. Never resend and never overwrite that newer
-          // decision; the retained outbox row makes the unknown outcome visible.
           throw new Error(`Delivery ${dispatched.id} changed during provider hand-off.`);
         }
       }
@@ -1009,9 +896,6 @@ export function createDeliveryService(deps: DeliveryDeps) {
         if (!insertAttempted) {
           await deps.blobs.delete(ctx, archiveKeys);
         } else {
-          // An insert can commit before its response is lost. Only delete if a
-          // successful verification proves no archive row exists; on a failed
-          // verification retain the objects and let archive repair retry.
           try {
             const committed = await deps.messages.findPlacement(
               ctx,
@@ -1028,10 +912,6 @@ export function createDeliveryService(deps: DeliveryDeps) {
       }
 
       dispatched = Delivery.attachSentCopy(dispatched, sentCopy.id, now);
-      // Partial write: a provider event can advance the row to delivered while
-      // MIME/R2 archival is in progress. Rewriting the older aggregate here
-      // would move it backwards to dispatched and the event's unique id means
-      // no retry would repair that regression.
       await deps.deliveries.attachMessageId(ctx, dispatched.id, sentCopy.id, now);
 
       /**
@@ -1121,28 +1001,11 @@ export function createDeliveryService(deps: DeliveryDeps) {
         },
       ]);
 
-      // The durable dispatch task is complete only after provider hand-off,
-      // archive attachment and event publication. Until here, a retry is either
-      // a normal queued dispatch or an archive-only repair.
       await deps.deliveries.unstageDispatch(ctx, dispatched.id);
 
       return { outcome: "dispatched", delivery: dispatched, sentCopy };
     },
 
-    /**
-     * Fold a provider delivery event into our record of the send.
-     *
-     * This is the half of "Resend-like" that the reference projects skip, and it is
-     * what turns a send from fire-and-forget into something with a timeline.
-     *
-     * Two deliberate choices, both because this runs in a queue consumer:
-     *
-     * - The event row is appended BEFORE the state transition is attempted. Even a
-     *   stale or out-of-order event is a fact about what the provider said, and
-     *   `mailworker status` is more useful for showing it.
-     * - An event that cannot be applied is never an error. Throwing would make the
-     *   queue retry forever, and out-of-order arrival is normal at scale.
-     */
     async recordEvent(ctx: Caller, event: ProviderDeliveryEvent): Promise<RecordEventOutcome> {
       let delivery = await deps.deliveries.findByProviderMessageId(
         ctx,
@@ -1169,10 +1032,6 @@ export function createDeliveryService(deps: DeliveryDeps) {
         raw: event.raw ?? null,
       });
 
-      // The row is the durable idempotency boundary, while the processing claim
-      // makes a crash after the insert retryable. A duplicate whose first
-      // attempt completed is ignored; a duplicate whose attempt released its
-      // claim resumes all remaining idempotent side effects.
       const claimNow = deps.clock.now();
       const claim = await deps.deliveries.claimDeliveryEvent(
         ctx,
@@ -1182,16 +1041,10 @@ export function createDeliveryService(deps: DeliveryDeps) {
       );
       if (claim === "processed") return { outcome: "duplicate" };
       if (claim === "busy") {
-        // Do not acknowledge an in-flight lease as a duplicate. The current
-        // owner may have hard-crashed after claiming; a retry is what eventually
-        // reaches the stale-lease branch and finishes the durable side effects.
         throw new Error(`Provider event ${event.eventId} is still being processed.`);
       }
 
       try {
-        // A bounce or complaint must reach the suppression list even if we cannot
-        // match the send — protecting sender reputation matters more than tidy
-        // bookkeeping, and quota is only consumed by attempts we actually make.
         if (
           event.recipient !== null &&
           (event.type === "complained" ||
@@ -1219,9 +1072,6 @@ export function createDeliveryService(deps: DeliveryDeps) {
           return { outcome: "unmatched" };
         }
 
-        // A provider may report a failed attempt that it still intends to retry.
-        // Preserve it in the timeline, but do not freeze the aggregate in the
-        // terminal `failed` status until Cloudflare says the event is terminal.
         if (event.type === "failed" && !event.terminal) {
           await deps.deliveries.completeDeliveryEvent(ctx, event.eventId, deps.clock.now());
           return { outcome: "recorded_only", reason: "non_terminal_failure" };
@@ -1276,19 +1126,6 @@ export function createDeliveryService(deps: DeliveryDeps) {
       }
     },
 
-    /**
-     * Release a send that `SendPolicy` held for a human.
-     *
-     * Requires `message:approve`, which an agent should never be granted — the
-     * whole point of the approval queue is that the thing being approved and the
-     * thing doing the approving are not the same principal. `approvedBy` is the
-     * caller's subject rather than a free-text field for the same reason: an
-     * audit trail that the approver gets to write is not an audit trail.
-     *
-     * Enqueueing happens here, so approving is genuinely the last gate. The
-     * message goes out because someone said yes, not because it was already on
-     * its way and merely unpaused.
-     */
     async approve(ctx: Caller, deliveryId: Ulid): Promise<Delivery> {
       Caller.require(ctx, "message:approve");
       assertIndependentApprover(ctx);
@@ -1310,10 +1147,6 @@ export function createDeliveryService(deps: DeliveryDeps) {
       const approved = Delivery.approve(delivery, ctx.subject, now);
       const updated = await deps.deliveries.approveAndStage(ctx, approved);
       if (!updated) {
-        // Never remove the row here. The request that created it need not be the
-        // request that won the compare-and-set; deleting it can erase the
-        // winner's only recovery fact if Queue.send failed. Reconciliation
-        // observes the final delivery state and is the sole loser cleanup.
         throw new DomainError(
           "invalid_state_transition",
           `Delivery ${deliveryId} is no longer awaiting approval.`,
@@ -1337,14 +1170,6 @@ export function createDeliveryService(deps: DeliveryDeps) {
       return approved;
     },
 
-    /**
-     * Repair the D1-to-Queues hand-off.
-     *
-     * A send is accepted into D1 and then published to Queues, two services that
-     * cannot share a transaction. The outbox row is committed with a newly
-     * queued delivery, so a transient queue outage or isolate stop becomes a
-     * delayed hand-off instead of a silently stranded message.
-     */
     async reconcileDispatchOutbox(
       ctx: Caller,
       limit = DEFAULT_DISPATCH_RECONCILE_LIMIT,
@@ -1386,9 +1211,6 @@ export function createDeliveryService(deps: DeliveryDeps) {
             continue;
           }
           if (delivery?.status === "pending_approval") {
-            // Modern approval staging is atomic and only fires when the status
-            // becomes queued. A pending row is therefore legacy debris, never
-            // permission to bypass review.
             await deps.deliveries.unstageDispatch(ctx, entry.deliveryId);
             result.discarded += 1;
             continue;
@@ -1421,18 +1243,6 @@ export function createDeliveryService(deps: DeliveryDeps) {
       return result;
     },
 
-    /**
-     * Decline a held send.
-     *
-     * The counterpart `approve` was missing, and its absence made the queue a
-     * one-way door: the only way to dispose of a message you did not want sent
-     * was to leave it pending forever, which is indistinguishable from not
-     * having looked at it. Rejecting is terminal and the payload stays in R2
-     * until retention sweeps it, so the record of what was refused survives.
-     *
-     * Same scope as approving. Both are the reviewer's decision, and a
-     * credential that could reject but not approve could still silence an agent.
-     */
     async reject(ctx: Caller, deliveryId: Ulid, reason: string): Promise<Delivery> {
       Caller.require(ctx, "message:approve");
       assertIndependentApprover(ctx);
@@ -1498,19 +1308,6 @@ export function createDeliveryService(deps: DeliveryDeps) {
       return { delivery, events: await deps.deliveries.listDeliveryEvents(ctx, deliveryId) };
     },
 
-    /**
-     * What a delivery actually says — read back out of the payload blob.
-     *
-     * This exists because the sent copy in the mailbox is written at DISPATCH,
-     * so for every status before that there is no archived message to read, and
-     * `pending_approval` is precisely the status where someone needs to see the
-     * content. An approval queue whose items cannot be inspected is a button
-     * that says "yes" to something unspecified.
-     *
-     * Attachment CONTENT is deliberately not returned, only the manifest: this
-     * is a preview, and returning 5 MiB of base64 to render a filename would be
-     * a denial of service on our own dashboard.
-     */
     async preview(ctx: Caller, deliveryId: Ulid): Promise<DeliveryPreview> {
       Caller.require(ctx, "message:read");
       const delivery = await deps.deliveries.findById(ctx, deliveryId);
@@ -1574,9 +1371,6 @@ export function createDeliveryService(deps: DeliveryDeps) {
     },
 
     async listSuppressions(ctx: Caller): Promise<SuppressionEntry[]> {
-      // Suppressions are account-wide reputation state, not an identity-owned
-      // mailbox resource. Letting one agent enumerate them leaks other agents'
-      // recipients; letting it add one is a cross-identity denial of service.
       Caller.require(ctx, "admin");
       return await deps.suppressions.list(ctx);
     },
@@ -1586,28 +1380,11 @@ export function createDeliveryService(deps: DeliveryDeps) {
       await deps.suppressions.add(ctx, { ...entry, createdAt: deps.clock.now() });
     },
 
-    /**
-     * Take an address off the list.
-     *
-     * Deliberately allowed even for a hard bounce that Cloudflare synced: an
-     * address can be fixed, and a suppression list with no way out becomes a
-     * list of customers you have permanently stopped talking to. It needs
-     * `admin` because doing it wrongly damages sending reputation for everyone
-     * on the deployment.
-     */
     async unsuppress(ctx: Caller, address: EmailAddress): Promise<void> {
       Caller.require(ctx, "admin");
       await deps.suppressions.remove(ctx, address);
     },
 
-    /**
-     * Subscribe to events.
-     *
-     * The secret is minted here and returned once. Unlike an API key it is
-     * stored in the clear, because signing needs the secret itself and both
-     * ends must hold the same one — and what that buys is that a receiver
-     * verifies locally and never sends it back to us.
-     */
     async createWebhook(
       ctx: Caller,
       input: { url: string; events?: readonly DomainEventType[] },
@@ -1637,16 +1414,6 @@ export function createDeliveryService(deps: DeliveryDeps) {
       await deps.webhooks.deleteById(ctx, id);
     },
 
-    /**
-     * Fan one event out to whoever subscribed to it.
-     *
-     * Runs in the queue consumer, one event at a time. Each subscriber is an
-     * independent attempt: a subscriber whose server is down must not stop the
-     * others from being told, so failures are collected and re-thrown together
-     * only after every delivery has been tried. Throwing is how the queue is
-     * asked to retry, and it will retry the whole event — which is why the
-     * request carries a stable `messageId` for the receiver to dedupe on.
-     */
     async fanOut(ctx: Caller, event: DomainEvent, eventId: string): Promise<number> {
       const subscriptions = await deps.webhooks.list(ctx);
       const wanted = subscriptions.filter((s) => WebhookSubscription.wants(s, event));
@@ -1668,9 +1435,6 @@ export function createDeliveryService(deps: DeliveryDeps) {
             // independently must not be told they received the same delivery.
             messageId: `${eventId}.${subscription.id}`,
             body,
-            // Signature freshness describes this delivery attempt, not when
-            // the business event happened. A queued retry hours later must not
-            // look like a replay; the original time remains in the JSON body.
             timestamp: deps.clock.now(),
           }),
         ),
@@ -1685,19 +1449,6 @@ export function createDeliveryService(deps: DeliveryDeps) {
       return wanted.length;
     },
 
-    /**
-     * What `mailworker doctor` prints: every domain this deployment serves, and
-     * whether its DNS actually says what it needs to say.
-     *
-     * Worth having as a first-class operation rather than a page in the docs.
-     * Every failure it reports is silent in production — mail that goes to spam
-     * because DMARC is missing, an inbox that receives nothing because MX
-     * points at the old host — and a system whose failures are silent needs
-     * somewhere to ask.
-     *
-     * All four lookups per domain run together. They are independent, and a
-     * doctor that takes eight seconds is one people stop running.
-     */
     async diagnose(ctx: Caller): Promise<DomainDiagnosis[]> {
       Caller.require(ctx, "admin");
       const domains = await deps.domains.list(ctx);
@@ -1797,18 +1548,10 @@ async function resolveIdentity(
   ctx: Caller,
   inboxIdentityId: Ulid | null,
 ): Promise<AgentIdentity | null> {
-  // The credential's own identity wins over the inbox's: a key bound to an
-  // identity must not be able to widen its limits by sending from a
-  // less-restricted inbox.
   const id = ctx.identityId ?? inboxIdentityId;
   return id === null ? null : await deps.identities.findById(ctx, id);
 }
 
-/**
- * The loop breaker meters per counterparty, so a message to five recipients is
- * checked against the busiest of them rather than their sum — otherwise one
- * chatty peer would throttle sends to everyone else.
- */
 async function maxExchanges(
   deps: Pick<DeliveryDeps, "messages">,
   ctx: Caller,

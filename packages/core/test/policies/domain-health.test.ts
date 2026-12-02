@@ -1,15 +1,6 @@
 import { DomainHealthPolicy } from "@core/domain";
 import { describe, expect, it } from "vitest";
 
-/**
- * The judgements behind `mailworker doctor`.
- *
- * Testable as strings precisely because the policy does no I/O — which is the
- * reason `DnsResolver` is a port. Every case here is a real production failure
- * that produces no error anywhere: mail that quietly goes to spam, or an inbox
- * that quietly receives nothing.
- */
-
 describe("MX", () => {
   it("fails when there are no records at all", () => {
     expect(DomainHealthPolicy.mx([])).toMatchObject({ status: "fail" });
@@ -37,9 +28,6 @@ describe("MX", () => {
 
 describe("SPF", () => {
   it("fails on two records, which is worse than none", () => {
-    // RFC 7208 makes a receiver seeing two return permerror, so this turns
-    // "unauthenticated" into "actively broken" at every receiver. It is also
-    // the single easiest mistake to make when adding a second mail provider.
     const check = DomainHealthPolicy.spf([
       "v=spf1 include:_spf.mx.cloudflare.net ~all",
       "v=spf1 include:sendgrid.net ~all",
@@ -65,9 +53,6 @@ describe("SPF", () => {
 
 describe("DMARC", () => {
   it("warns on p=none rather than passing it", () => {
-    // The right place to start and the wrong place to stay: it authenticates
-    // nothing, so anyone can spoof the domain and the only consequence is a
-    // report nobody reads.
     expect(DomainHealthPolicy.dmarc(["v=DMARC1; p=none; rua=mailto:a@b.com"])).toMatchObject({
       status: "warn",
     });
@@ -84,9 +69,6 @@ describe("DMARC", () => {
 
 describe("DKIM", () => {
   it("reports unknown, not failure, when there is no selector to look up", () => {
-    // Cloudflare manages the key and its selector is not derivable from the
-    // domain. Reporting a failure we cannot substantiate would train people to
-    // ignore the whole command.
     expect(DomainHealthPolicy.dkim(null, [])).toMatchObject({ status: "unknown" });
   });
 

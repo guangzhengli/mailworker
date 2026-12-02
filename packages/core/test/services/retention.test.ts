@@ -40,9 +40,6 @@ describe("mailbox.sweepExpired", () => {
   });
 
   it("leaves an expired inbox alone while it is inside the grace period", async () => {
-    // The property that makes a timed-out test diagnosable: the inbox stops
-    // receiving the moment it expires, but a caller asking "where did my mail
-    // go" still gets "expired" rather than "not found".
     const id = await seedWithMail(`recent@${TEST_DOMAIN}`, HOUR);
     h.clock.advance(HOUR + GRACE / 2);
 

@@ -2,14 +2,6 @@ import { Account, ApiKeyToken } from "@core/domain";
 import { createHarness, type Harness } from "@core/testing";
 import { beforeEach, describe, expect, it } from "vitest";
 
-/**
- * The context that makes the other three safe to hand to an agent.
- *
- * Everything here is about a limit that the thing being limited must not be
- * able to move. The tests are written from that angle rather than as CRUD
- * coverage, because CRUD is not what this service is for.
- */
-
 let h: Harness;
 beforeEach(() => {
   h = createHarness();
@@ -39,9 +31,6 @@ describe("createIdentity", () => {
     });
     const open = await h.services.identity.createIdentity(h.ctx, { name: "open" });
 
-    // `[]` means "may send to nobody", which is how an identity is parked
-    // without being deleted. Collapsing it to null would turn parked into
-    // unrestricted — in the direction that matters.
     expect(parked.recipientAllowlist).toEqual([]);
     expect(open.recipientAllowlist).toBeNull();
   });
@@ -61,9 +50,6 @@ describe("createKey", () => {
       scopes: ["message:read"],
     });
 
-    // Round-trips through the real parser, which is the assertion that matters:
-    // a fake minting a token shape `ApiKeyToken` rejects would make every
-    // in-memory auth test exercise something that cannot exist in production.
     const split = ApiKeyToken.split(minted.token);
     expect(split).not.toBeNull();
     // The prefix is the public head of the token: enough to identify which key
@@ -80,9 +66,6 @@ describe("createKey", () => {
 
   it("refuses to bind an admin key to an identity", async () => {
     await h.services.identity.createIdentity(h.ctx, { name: "bot", dailySendQuota: 5 });
-    // An admin key can edit the identity's own limits, so binding one produces
-    // a credential whose metering it can simply remove. Refusing is clearer
-    // than metering something that can opt out.
     await expect(
       h.services.identity.createKey(h.ctx, {
         name: "oops",
@@ -144,15 +127,6 @@ describe("revokeKey", () => {
   });
 });
 
-/**
- * The prefix has to distinguish all three modes, not two.
- *
- * `sandbox` and `test` shared `mw_test_` until they did not, and the token was
- * the one place someone checks in a hurry. The difference between them is not
- * cosmetic: a sandbox key cannot put mail on the network at all, and a test key
- * sends for real to any allowlisted address. Reading one as the other is how a
- * "safe" experiment reaches somebody's inbox.
- */
 describe("key prefixes", () => {
   it("gives each mode its own prefix", () => {
     expect(Account.keyPrefix("live")).toBe("mw_live");

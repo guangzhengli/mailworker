@@ -65,9 +65,6 @@ describe("mailbox.wait", () => {
     await expect(wait(h.ctx, { match: "a+b", timeoutMs: 1000 })).rejects.toMatchObject({
       code: "invalid_argument",
     });
-    // Two slashes mean the second is escaped; the `+` is therefore syntax,
-    // not a literal. A one-character look-behind validator misses this and the
-    // resulting `/\\\\+b/` is quadratic on a long non-match.
     await expect(wait(h.ctx, { match: "\\\\+b", timeoutMs: 1000 })).rejects.toMatchObject({
       code: "invalid_argument",
     });

@@ -64,11 +64,6 @@ describe("sandbox environments", () => {
     });
     await dispatch(ctx, { deliveryId: queued.delivery.id });
 
-    // `messages` is unique on (account_id, rfc_message_id) and the sent copy
-    // already claimed the original, so reusing it made every loopback dedupe
-    // away as a duplicate of our own archive — silently, because ingest treats
-    // a duplicate as normal traffic. That is the whole sandbox case: an
-    // environment mailing its own test inbox.
     const built = h.mimeBuilder.specs;
     expect(built.length).toBeGreaterThanOrEqual(2);
     const ids = built.map((spec) => spec.messageId);

@@ -1,13 +1,3 @@
-/**
- * In-memory implementations of every port.
- *
- * These are a deliverable, not test scaffolding. A project that sells email
- * testing has to be able to test its own mail handling, and requiring miniflare
- * (or a real Cloudflare account) to exercise a policy decision would make the
- * suite slow enough that people stop running it. Everything here is
- * synchronous-fast and deterministic: ids count up, the clock only moves when a
- * test moves it, and `wait` never actually waits.
- */
 import type {
   Account,
   AccountId,
@@ -141,14 +131,6 @@ function encodeCrockford(value: number, length: number): string {
   return out;
 }
 
-/**
- * Not a real digest, and a counter instead of entropy. Tests only.
- *
- * Still lowercase hex of exactly the requested length, though — that part is
- * not cosmetic. `ApiKeyToken.PATTERN` only accepts hex, so a fake that minted
- * `s1000…` would produce tokens the real parser rejects, and every in-memory
- * authentication test would be exercising a token shape that cannot exist.
- */
 export class FakeSecrets implements Secrets {
   private counter = 0;
 
@@ -301,9 +283,6 @@ export class InMemoryMessages implements MessageRepository {
     options: { readonly bodyKey?: string | null } = {},
   ): Promise<{ stored: boolean }> {
     const rows = scoped(this.rows, ctx);
-    // Mirrors UNIQUE(account_id, inbox_id, envelope_recipient, rfc_message_id)
-    // in D1: two routes into one catch-all inbox are distinct placements, while
-    // an at-least-once retry to the same RCPT TO is one.
     if (
       rows.some(
         (row) =>
@@ -1124,12 +1103,6 @@ function isOwned(ctx: Caller, key: string): boolean {
   return key.split("/")[1] === ctx.accountId;
 }
 
-/**
- * Blob keys are assembled from ids that arrive in requests, so a key naming
- * another account is the shape a path traversal would take. Enforced here as
- * well as in the R2 adapter because it is a contract of the port, not a detail
- * of R2 — a fake that skipped it would let this exact bug pass the fast suite.
- */
 function assertOwned(ctx: Caller, key: string): void {
   if (!isOwned(ctx, key)) {
     throw new Error(`Blob key ${key} does not belong to account ${ctx.accountId}.`);
@@ -1191,15 +1164,6 @@ export class MemoryTransport implements MailTransport {
   }
 }
 
-/**
- * The dispatch queue as a list of ids.
- *
- * `drain()` rather than an automatic dispatch, because the split between "we
- * accepted this send" and "we handed it to the network" is exactly what the
- * send tests are about. A fake that dispatched on enqueue would erase the
- * boundary the design exists to draw, and `pending_approval` would silently
- * behave like `queued`.
- */
 export class MemoryDispatchQueue implements DispatchQueue {
   readonly enqueued: Ulid[] = [];
   failure: Error | null = null;
@@ -1214,15 +1178,6 @@ export class MemoryDispatchQueue implements DispatchQueue {
   }
 }
 
-/**
- * DNS as a map, for testing `doctor`.
- *
- * The point of `DomainHealthPolicy` being pure is that "two SPF records is
- * worse than none" can be asserted against two strings rather than against
- * whatever the internet is serving today. This is the other half of that: a
- * name with no entry answers empty, which is what a real resolver reports for
- * NXDOMAIN.
- */
 export class StaticDns implements DnsResolver {
   constructor(
     readonly records: { txt?: Record<string, string[]>; mx?: Record<string, string[]> } = {},
@@ -1265,13 +1220,6 @@ export class InMemoryWebhooks implements WebhookRepository {
   }
 }
 
-/**
- * Records deliveries instead of making them, and can be told to fail.
- *
- * `failFor` exists because the interesting assertion about fan-out is not that
- * it delivers — it is that one subscriber being down does not stop the others
- * being told, which needs a fake that can be down.
- */
 export class RecordingWebhookSender implements WebhookSender {
   readonly delivered: WebhookRequest[] = [];
   readonly failFor = new Set<string>();
@@ -1294,13 +1242,6 @@ export class RecordingEventBus implements EventBus {
   }
 }
 
-/**
- * Matches against messages already notified and returns immediately.
- *
- * It never blocks on purpose: a suite that actually slept for timeouts would be
- * unusable, and the behaviour under test is the MATCHING, not the waiting. The
- * Durable Object implementation is where real blocking belongs.
- */
 export class MemoryWaiter implements Waiter {
   readonly notified: Message[] = [];
 
@@ -1309,10 +1250,6 @@ export class MemoryWaiter implements Waiter {
     criteria: WaitCriteria,
     _timeoutMs: number,
   ): Promise<Message | null> {
-    // Newest match, not oldest. The Durable Object waiter looks back through
-    // stored messages newest-first, and a fake that answered "the oldest
-    // message that ever matched" would disagree with it the first time two
-    // messages matched the same criteria.
     return this.notified.findLast((message) => WaitCriteria.matches(message, criteria)) ?? null;
   }
 
@@ -1321,19 +1258,6 @@ export class MemoryWaiter implements Waiter {
   }
 }
 
-/**
- * Whole-word matching, approximating SQLite's FTS5 `unicode61` tokenizer, which
- * is what the D1 store searches with.
- *
- * A substring `includes()` would have been simpler and would have made this fake
- * disagree with production on the first search anyone ran — `q=ell` finding
- * "hello" here and nothing there. Splitting on non-alphanumerics matches how
- * FTS5 splits, so the two agree on ordinary queries.
- *
- * They still part company at the edges: unicode61 folds diacritics by default,
- * so `cafe` finds `café` in D1 and not here. That is documented rather than
- * emulated, and the conformance suite asserts only what both truly guarantee.
- */
 function tokenize(value: string): string[] {
   return value
     .toLowerCase()
@@ -1341,11 +1265,6 @@ function tokenize(value: string): string[] {
     .filter((token) => token.length > 0);
 }
 
-/**
- * A single-part RFC 5322 parser: unfolds headers, splits on the first blank
- * line. Enough to exercise the ingest path end to end; `packages/mime` will do
- * the real job (multipart, encodings, attachments) with postal-mime.
- */
 export class SimpleMimeParser implements MimeParser {
   async parse(raw: Uint8Array): Promise<ParsedInbound> {
     const text = new TextDecoder().decode(raw);
@@ -1397,15 +1316,6 @@ function safeDate(value: string): Date | null {
 }
 
 export class SimpleMimeBuilder implements MimeBuilder {
-  /**
-   * Every spec it was handed.
-   *
-   * This builder deliberately renders a flat message — a core test has no
-   * business asserting on MIME structure, which is `packages/mime`'s job and is
-   * tested there against a real parser. What a core test DOES need to check is
-   * that the service passed the right things down, and that is what this
-   * records.
-   */
   readonly specs: BuildMimeSpec[] = [];
   failure: Error | null = null;
 

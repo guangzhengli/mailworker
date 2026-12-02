@@ -73,10 +73,6 @@ describe("delivery.send with attachments", () => {
   });
 
   it("hands the same decoded bytes to the archive as to the transport", async () => {
-    // Both consumers, one decode. What the recipient gets and what `get --raw`
-    // replays have to be the same bytes, or the fixture-replay loop lies.
-    // How they are laid out as MIME is `packages/mime`'s problem, and is tested
-    // there against a real parser.
     const result = await send(h.ctx, {
       from: FROM,
       to: ["user@corp.com"],

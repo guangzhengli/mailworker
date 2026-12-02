@@ -27,9 +27,6 @@ describe("ThreadingPolicy", () => {
   });
 
   it("prefers the closest ancestor when several References are known", () => {
-    // References runs oldest-first, so the LAST known entry is the nearest
-    // parent. A forwarded chain that touches two conversations must join the
-    // one it was most recently part of.
     const result = ThreadingPolicy.resolve({
       ownMessageId: id("new@x.com"),
       inReplyTo: null,

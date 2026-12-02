@@ -19,15 +19,6 @@ import type {
   Secrets,
 } from "@core/domain/ports";
 
-/**
- * identity — who may act, as whom, and within what limits.
- *
- * The context that makes the other three safe to hand to an agent. Without it
- * there is one credential with every scope, and "an agent sending email is an
- * irreversible outward action" is a sentence in a README rather than something
- * the system enforces.
- */
-
 export interface IdentityDeps {
   readonly clock: Clock;
   readonly ids: IdGenerator;
@@ -65,14 +56,6 @@ export interface CreateKeyRequest {
   readonly expiresAt?: Date | null;
 }
 
-/**
- * The one time the plaintext exists.
- *
- * Returned separately from the `ApiKey` rather than as a field on it, so that
- * nothing downstream can accidentally serialize a stored key and find a secret
- * in it: the entity genuinely does not have one, because only the hash is
- * stored.
- */
 export interface MintedKey {
   readonly key: ApiKey;
   readonly token: string;
@@ -118,11 +101,6 @@ export function createIdentityService(deps: IdentityDeps) {
         now: deps.clock.now(),
       });
 
-      // A hostname belongs to exactly one environment: inbound mail names an
-      // address and nothing else, so `resolveAccount` has nothing to
-      // disambiguate with and would pick one of two arbitrarily. Refusing here
-      // is what makes "give each environment a subdomain" a rule rather than
-      // advice.
       if (input.domain !== undefined) {
         const owner = await deps.domains.resolveAccount(input.domain);
         if (owner !== null) {
@@ -154,14 +132,6 @@ export function createIdentityService(deps: IdentityDeps) {
       return account;
     },
 
-    /**
-     * Declare an agent and its limits.
-     *
-     * `admin` only. The limits an identity carries are exactly what it must not
-     * be able to widen, so the credential that creates identities has to be a
-     * different one from the credential that acts as them — otherwise the
-     * quota is a suggestion.
-     */
     async createIdentity(ctx: Caller, input: CreateIdentityRequest): Promise<AgentIdentity> {
       Caller.require(ctx, "admin");
 
@@ -197,20 +167,6 @@ export function createIdentityService(deps: IdentityDeps) {
       return await deps.identities.list(ctx);
     },
 
-    /**
-     * The identity a human's dashboard sends are metered against.
-     *
-     * Without it a console send rides the session's own credential, which for a
-     * human is usually `admin` — and gate 2 exempts `admin` from the sender
-     * rule, the recipient allowlist and the quota entirely. That would make the
-     * dashboard the one unmetered way out of the building, which is exactly the
-     * shape `SendPolicy` exists to prevent.
-     *
-     * Provisioned on first use rather than by a migration, so a deployment that
-     * never sends from the dashboard never grows the row. `managed` marks it as
-     * ours: the Agents page shows it apart from the identities an operator
-     * declared, because deleting it would only cause it to come back.
-     */
     async ensureConsoleIdentity(ctx: Caller): Promise<AgentIdentity> {
       Caller.require(ctx, "admin");
 
@@ -221,10 +177,6 @@ export function createIdentityService(deps: IdentityDeps) {
         id: deps.ids.ulid(),
         accountId: ctx.accountId,
         name: CONSOLE_IDENTITY,
-        // No allowlist and no quota: a human replying to support mail must be
-        // able to reach whoever wrote in. The metering that matters here is
-        // attribution — every console delivery names this identity, so "who
-        // sent this" stays answerable.
         now: deps.clock.now(),
         managed: true,
       });
@@ -233,28 +185,10 @@ export function createIdentityService(deps: IdentityDeps) {
       return identity;
     },
 
-    /**
-     * Mint a credential.
-     *
-     * The token is `mw_<mode>_<public>_<secret>`: the public head is stored in
-     * the clear and indexed, so authenticating is one lookup rather than a hash
-     * comparison against every key, and a token leaked into a log or a
-     * repository can be identified and revoked from the prefix alone — which
-     * holds nothing that could be used to authenticate.
-     *
-     * Only the hash of the secret is kept. That is why `token` is returned
-     * beside the entity instead of on it: there is genuinely nowhere to read it
-     * from afterwards, and a shape that suggested otherwise would eventually
-     * lead someone to try.
-     */
     async createKey(ctx: Caller, input: CreateKeyRequest): Promise<MintedKey> {
       Caller.require(ctx, "admin");
 
       if (input.scopes.includes("admin") && input.identityName !== undefined) {
-        // An admin key can do anything, including editing the identity's own
-        // limits — so binding one to an identity produces a credential whose
-        // metering it can remove. Refusing is clearer than silently metering
-        // something that can opt out.
         throw invalidArgument(
           "An admin key cannot be bound to an agent identity: it could raise its own limits.",
         );
@@ -306,14 +240,6 @@ export function createIdentityService(deps: IdentityDeps) {
       return await deps.apiKeys.list(ctx);
     },
 
-    /**
-     * Revoke, rather than delete.
-     *
-     * The row stays, so `lastUsedAt` and the audit trail survive the revocation
-     * — the question after a leak is "what did this key do before I noticed",
-     * and deleting the row is how that becomes unanswerable. Revoking twice is
-     * a no-op, because the second caller is usually someone panicking.
-     */
     async revokeKey(ctx: Caller, keyId: Ulid): Promise<ApiKey> {
       Caller.require(ctx, "admin");
 

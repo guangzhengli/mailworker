@@ -18,9 +18,6 @@ const event = {
 
 describe("subscriptions", () => {
   it("insists on https", async () => {
-    // The payload carries subjects and recipient addresses, and the signature
-    // proves origin rather than providing confidentiality — over plain HTTP the
-    // whole thing is readable by anyone on the path.
     await expect(
       h.services.delivery.createWebhook(h.ctx, { url: "http://example.com/hook" }),
     ).rejects.toMatchObject({ code: "invalid_argument" });
@@ -82,9 +79,6 @@ describe("fanOut", () => {
     await h.services.delivery.createWebhook(h.ctx, { url: "https://up.test/hook" });
     h.webhookSender.failFor.add("https://down.test/hook");
 
-    // Throws, so the queue retries the event — but only AFTER every subscriber
-    // has been attempted. One server being down must not cost the others their
-    // notification.
     await expect(h.services.delivery.fanOut(h.ctx, event, "evt-1")).rejects.toThrow();
     expect(h.webhookSender.delivered.map((r) => r.url)).toEqual(["https://up.test/hook"]);
   });
@@ -92,9 +86,6 @@ describe("fanOut", () => {
 
 describe("WebhookSignature", () => {
   it("puts the timestamp inside the signed string, not beside it", () => {
-    // This is what makes it a replay defence rather than a decoration: an
-    // attacker replaying a captured delivery cannot move it forward in time
-    // without invalidating the signature.
     const input = WebhookSignature.signingInput("msg_1", 1782000000, '{"a":1}');
     expect(input).toBe('msg_1.1782000000.{"a":1}');
   });

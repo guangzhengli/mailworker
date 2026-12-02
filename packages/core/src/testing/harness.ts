@@ -85,13 +85,6 @@ export const DEFAULT_ROUTING: DomainRouting = {
   dkimSelector: null,
 };
 
-/**
- * Wires every port to its in-memory adapter.
- *
- * Tests take what they need off the returned object — `harness.transport.sent` to
- * see what left, `harness.events.published` to see what the system decided — so
- * assertions can be about behaviour rather than about rows.
- */
 export function createHarness(options: HarnessOptions = {}): Harness {
   const clock = options.now === undefined ? new FakeClock() : new FakeClock(options.now);
   const ids = new DeterministicIds();

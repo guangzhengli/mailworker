@@ -53,11 +53,6 @@ export interface MailboxDeps {
   readonly waiter: Waiter;
 }
 
-/**
- * `activeAt` is not on this: it is the clock, and the caller of a service does
- * not get to lie about what time it is. `includeExpired` is the question a
- * client actually has.
- */
 export interface ListInboxesRequest extends Omit<ListInboxesQuery, "activeAt"> {
   readonly includeExpired?: boolean;
 }
@@ -123,14 +118,6 @@ export interface SweepExpiredResult {
 
 export function createMailboxService(deps: MailboxDeps) {
   return {
-    /**
-     * Mint a receiving address.
-     *
-     * Worth noting what this does NOT do: it never calls the Cloudflare API. Inboxes
-     * live behind one catch-all routing rule, so creating one is a
-     * single database insert. That is what makes it reasonable for a test suite to
-     * create a fresh inbox per case instead of sharing one and cleaning up after.
-     */
     async createInbox(ctx: Caller, input: CreateInboxRequest): Promise<Inbox> {
       Caller.require(ctx, "inbox:write");
       const now = deps.clock.now();
@@ -162,9 +149,6 @@ export function createMailboxService(deps: MailboxDeps) {
       let identityId = null;
       const restrictedIdentityId = resourceIdentity(ctx);
       if (restrictedIdentityId !== null && input.identityName === undefined) {
-        // An identity-bound key owns what it creates. Leaving this null would
-        // create an account-wide inbox that the same key should not be able to
-        // read, and would let it choose an unmetered sending identity later.
         identityId = restrictedIdentityId;
       } else if (input.identityName !== undefined) {
         const identity = await deps.identities.findByName(ctx, input.identityName);
@@ -200,11 +184,6 @@ export function createMailboxService(deps: MailboxDeps) {
         ...(input.metadata === undefined ? {} : { metadata: input.metadata }),
       });
 
-      // The insert is what decides this, not a lookup before it. A read-then-
-      // write lets two concurrent creates of one address both see it free, and
-      // the loser then fails on the constraint as an opaque 500 rather than the
-      // `address_taken` it can act on — which is exactly what a test suite
-      // minting one fixture inbox from parallel workers hits.
       const { stored } = await deps.inboxes.insert(ctx, inbox);
       if (!stored) {
         throw new DomainError("address_taken", `${inbox.address} is taken.`, {
@@ -232,14 +211,6 @@ export function createMailboxService(deps: MailboxDeps) {
       return (await deps.domains.list(ctx)).map((routing) => routing.domain);
     },
 
-    /**
-     * Inboxes, newest first.
-     *
-     * Expired ones are excluded by passing the clock in as `activeAt` rather
-     * than by a flag, so the repository never reads the time and "what was live
-     * an hour ago" stays expressible. `includeExpired` is here for the
-     * dashboard, which has to be able to show why an address stopped working.
-     */
     async listInboxes(ctx: Caller, query: ListInboxesRequest = {}): Promise<Page<Inbox>> {
       Caller.require(ctx, "inbox:read");
       const { includeExpired, ...page } = query;
@@ -250,14 +221,6 @@ export function createMailboxService(deps: MailboxDeps) {
       });
     },
 
-    /**
-     * One inbox.
-     *
-     * An expired inbox is still returned. It exists, its address is still spoken
-     * for, and a caller debugging "why did my mail bounce" needs to see
-     * `expiresAt` in the past — which a 404 would hide behind the wrong story.
-     * Refusing to *receive* is `Inbox.assertCanReceive`, on the ingest path.
-     */
     async getInbox(ctx: Caller, id: Ulid): Promise<Inbox> {
       Caller.require(ctx, "inbox:read");
       const inbox = await deps.inboxes.findById(ctx, id);
@@ -297,17 +260,6 @@ export function createMailboxService(deps: MailboxDeps) {
       return updated;
     },
 
-    /**
-     * Delete an inbox and everything in it.
-     *
-     * Ordering is the same trade as ingest, mirrored: rows go first, then the
-     * blobs they pointed at. A blob that outlives its row is invisible and gets
-     * swept; a row that outlives its blob renders as a message whose body
-     * cannot be fetched, forever. Deleting the messages before the inbox keeps
-     * the same property one level up.
-     *
-     * The row goes with it, so the address is free to be created again.
-     */
     async deleteInbox(ctx: Caller, id: Ulid): Promise<void> {
       Caller.require(ctx, "inbox:write");
       const inbox = await deps.inboxes.findById(ctx, id);
@@ -341,14 +293,6 @@ export function createMailboxService(deps: MailboxDeps) {
       return message;
     },
 
-    /**
-     * The original bytes, exactly as they arrived.
-     *
-     * Half of the `get --raw > fixture.eml` / `inject fixture.eml` loop that
-     * turns a strange production message into a regression test. Verbatim
-     * matters: a re-serialized message would reproduce our parser's opinion of
-     * the mail rather than the mail.
-     */
     async getRawMessage(ctx: Caller, id: Ulid): Promise<Uint8Array> {
       Caller.require(ctx, "message:read");
       const message = await deps.messages.findById(ctx, id);
@@ -493,13 +437,6 @@ export function createMailboxService(deps: MailboxDeps) {
       await deps.notes.delete(ctx, noteId);
     },
 
-    /**
-     * A conversation, oldest first, both directions in one list.
-     *
-     * One shape for inbound and outbound is the whole reason `Message` is not
-     * two types: an agent asking "what happened in this thread" should not have
-     * to merge two paginated endpoints and sort the result itself.
-     */
     async getThread(ctx: Caller, threadId: ThreadId): Promise<Message[]> {
       Caller.require(ctx, "message:read");
       const identityId = resourceIdentity(ctx);
@@ -512,18 +449,6 @@ export function createMailboxService(deps: MailboxDeps) {
       return messages;
     },
 
-    /**
-     * Block until a matching message arrives.
-     *
-     * This is the operation the whole CLI is shaped around: a test or an agent asks
-     * "did the signup email arrive", and gets the whole message back in one call
-     * with no polling loop of its own. The whole message, deliberately — which
-     * part of it matters is the caller's judgement, not ours.
-     *
-     * A timeout is an outcome, not an error. The CLI turns it into exit code 4 so a
-     * shell script can branch on it, and an agent can tell "no mail yet" apart from
-     * "your request was wrong" without parsing a message.
-     */
     async wait(ctx: Caller, input: WaitForMessageRequest): Promise<WaitOutcome> {
       Caller.require(ctx, "message:read");
 
@@ -561,29 +486,6 @@ export function createMailboxService(deps: MailboxDeps) {
       return { outcome: "matched", message };
     },
 
-    /**
-     * Erase inboxes whose grace period has run out. Driven by cron.
-     *
-     * Nothing else in the system deletes an expired inbox. `Inbox.canReceive`
-     * stops it taking new mail the instant it expires, which is what a caller
-     * sees — so without this sweep the failure is invisible rather than loud:
-     * the product works exactly as advertised while D1 rows and R2 objects
-     * accumulate forever. An ephemeral inbox that is never erased is just a
-     * persistent inbox that stopped answering.
-     *
-     * `limit` bounds one run rather than the backlog. `findExpired` returns
-     * oldest-expiry-first, so consecutive runs drain in age order and a burst of
-     * ten thousand expiries costs many short invocations instead of one that
-     * exceeds the CPU limit and accomplishes nothing. The default leaves room
-     * under a cron's budget for each inbox to cost a delete of its messages and
-     * a delete of its blobs.
-     *
-     * Per-inbox failures are collected, not thrown: one inbox whose blobs will
-     * not delete must not stop the other 199 from being erased, and the sweep
-     * runs again in an hour anyway. The count comes back so the caller can log
-     * it — a sweep that silently does nothing looks exactly like a sweep that
-     * has nothing to do.
-     */
     async sweepExpired(
       ctx: Caller,
       options: SweepExpiredOptions = {},
@@ -593,9 +495,6 @@ export function createMailboxService(deps: MailboxDeps) {
       const gracePeriodMs = options.gracePeriodMs ?? RetentionPolicy.DEFAULT_GRACE_PERIOD_MS;
       const limit = options.limit ?? DEFAULT_SWEEP_LIMIT;
 
-      // Ask only for inboxes already past expiry + grace. Filtering in the query
-      // rather than after it keeps a long tail of merely-expired inboxes from
-      // consuming the limit and starving the ones actually due for erasure.
       const candidates = await deps.inboxes.findExpired(
         ctx,
         new Date(now.getTime() - gracePeriodMs),
@@ -606,15 +505,9 @@ export function createMailboxService(deps: MailboxDeps) {
       const events: DomainEvent[] = [];
 
       for (const inbox of candidates) {
-        // The query said "past expiry + grace"; the policy is what decides that
-        // means purge. Re-asking it here is what keeps the rule in one place
-        // instead of half in a WHERE clause.
         if (RetentionPolicy.decide({ inbox, now, gracePeriodMs }).action !== "purge") continue;
 
         try {
-          // Same ordering as deleteInbox, for the same reason: a blob that
-          // outlives its row is an orphan the next sweep collects, while a row
-          // that outlives its blob is a message that renders as an error forever.
           const { storageKeys } = await deps.messages.deleteByInbox(ctx, inbox.id);
           if (storageKeys.length > 0) await deps.blobs.delete(ctx, storageKeys);
           await deps.inboxes.deleteById(ctx, inbox.id);
@@ -629,16 +522,10 @@ export function createMailboxService(deps: MailboxDeps) {
             address: inbox.address,
           });
         } catch {
-          // Left in place deliberately: it is still expired, so the next run
-          // will find it again. Retrying inside this loop would turn one broken
-          // inbox into a sweep that never reaches the rest of the backlog.
           result.failed += 1;
         }
       }
 
-      // Published once, after the loop. The fan-out is a queue write per event,
-      // and interleaving those with the deletes would put a network call between
-      // a message delete and the blob delete that has to follow it.
       if (events.length > 0) await deps.events.publish(events);
 
       return result;

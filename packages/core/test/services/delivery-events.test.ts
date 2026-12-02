@@ -125,10 +125,6 @@ describe("delivery.recordEvent", () => {
   });
 
   it("accepts a complaint for a deferred send whose delivered event never arrived", async () => {
-    // Queues are at-least-once and unordered, so "we missed the success and only
-    // heard about the complaint" is ordinary, not corruption. Without this edge
-    // the delivery sat in `deferred` forever, because every event that could
-    // have moved it was refused.
     const delivery = await dispatched();
     h.clock.advance(1000);
     await record(h.ctx, {
@@ -302,9 +298,6 @@ describe("delivery.recordEvent", () => {
       ),
     ).toBe("claimed");
 
-    // Simulate the isolate disappearing without running the catch/release
-    // branch. The immediate queue retry must stay retryable, not be ACKed as a
-    // completed duplicate.
     await expect(record(h.ctx, event)).rejects.toThrow("still being processed");
     expect(await h.deps.deliveries.findById(h.ctx, delivery.id)).toMatchObject({
       status: "dispatched",
