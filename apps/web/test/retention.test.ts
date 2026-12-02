@@ -6,18 +6,6 @@ import entry from "@web/workers/entry";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 
-/**
- * The retention sweep against a real D1 and a real R2.
- *
- * The fast suite already proves the policy. What it cannot prove is the part
- * that only exists here: that `deleteByInbox` hands back the storage keys of
- * messages it deleted **in the same statement that deleted them**, and that
- * those keys name objects R2 will actually remove. An in-memory store returns
- * whatever the fake decided to remember; a sweep that deletes rows and reports
- * an empty key list would pass every fast test while leaking every object it
- * ever stored — which is the exact failure this whole feature exists to stop.
- */
-
 const DOMAIN = "mail.example.com";
 const HOUR = 60 * 60 * 1000;
 const GRACE = RetentionPolicy.DEFAULT_GRACE_PERIOD_MS;
@@ -35,9 +23,6 @@ beforeEach(async () => {
     db.delete(schema.inboxes),
     db.delete(schema.domains),
   ]);
-  // R2 too, and not only for tidiness: the grace-period case deliberately leaves
-  // an object behind, so a suite that only reset D1 would have the next test
-  // asserting on its neighbour's leftovers.
   const stale = await env.BLOBS.list();
   if (stale.objects.length > 0) {
     await env.BLOBS.delete(stale.objects.map((object) => object.key));
@@ -159,9 +144,6 @@ describe("retention, against real D1 and R2", () => {
   });
 
   it("runs from the cron entry point the deployment actually uses", async () => {
-    // `entry.scheduled` is what Cloudflare invokes. Testing `sweepExpired`
-    // directly would leave the wiring — the handler export, the system Caller,
-    // the waitUntil — untested, and wiring is what breaks on deploy.
     await expiredInboxWithMail("viacron", GRACE + HOUR);
 
     const execution = createExecutionContext();

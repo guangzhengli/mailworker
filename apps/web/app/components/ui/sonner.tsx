@@ -15,9 +15,6 @@ const Toaster = ({ ...props }: ToasterProps) => {
 
   return (
     <Sonner
-      // Not `as ToasterProps["theme"]`, which the registry ships: indexing an
-      // optional property widens it with `undefined`, and this repo compiles
-      // with `exactOptionalPropertyTypes`. `Theme` is already the right union.
       theme={theme}
       className="toaster group"
       icons={{

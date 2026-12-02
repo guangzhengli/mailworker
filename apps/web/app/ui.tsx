@@ -21,15 +21,6 @@ import {
 import { useState } from "react";
 import { Form, Link } from "react-router";
 
-/**
- * UTC, always, and labelled as such.
- *
- * Rendered on the server, where the reader's timezone is unknown — a local
- * time formatted from a server guess is wrong in a way that is invisible, and
- * this is a log-reading tool where an hour's error changes the conclusion. The
- * `title` carries the ISO string for anyone who needs to paste it. Localising
- * the format does not change the zone; see `i18n/format.ts`.
- */
 export function When({
   value,
   className,
@@ -72,14 +63,6 @@ export function Relative({
   );
 }
 
-/**
- * The status vocabulary, as colour.
- *
- * Three tones rather than two, because "not delivered" splits into an ending
- * and a waiting: `bounced` is over and `deferred` is still retrying, and a
- * table that paints them the same red tells the reader to go chase something
- * that is already handling itself.
- */
 const TONE_CLASS = {
   success: "border-success-border bg-success-bg text-success",
   warning: "border-warning-border bg-warning-bg text-warning",
@@ -173,12 +156,6 @@ export function StatusTag({ status }: { status: string }) {
   return <Tag tone={DELIVERY_TONES[status] ?? "neutral"}>{deliveryLabel(t, status)}</Tag>;
 }
 
-/**
- * Whether the sending domain is attributable — and nothing more.
- *
- * `trusted` answers "did this domain really send it", never "is this safe to
- * act on". The tooltip says so, because the word on its own does not.
- */
 export function Provenance({ trusted }: { trusted: boolean }) {
   const { t } = useT();
 
@@ -224,14 +201,6 @@ export function Live({ status }: { status: "connecting" | "live" | "offline" }) 
   );
 }
 
-/**
- * An empty table, with the way out of being empty.
- *
- * A list that has nothing in it is the one state where the reader has no next
- * click, so `action` is not decoration — the previous version was a single grey
- * sentence, which left "create an inbox" discoverable only from a form that is
- * no longer on the page.
- */
 export function Empty({
   icon,
   children,
@@ -270,15 +239,6 @@ export function Bytes({ value }: { value: number }) {
   );
 }
 
-/**
- * The page's title block, and — on a detail page — the way back out of it.
- *
- * `back` renders above the title rather than as another button in the action
- * row, because it is not one of the things this page can do. Detail pages used
- * to spend a primary-sized button on "All sent" / "Inbox" sitting next to
- * Approve, which put the way out and the irreversible action the same distance
- * from the cursor.
- */
 export function PageHeader({
   title,
   description,
@@ -379,31 +339,9 @@ export function Mono({
   return <span className={cn("font-mono text-[13px]", className)}>{children}</span>;
 }
 
-/**
- * An address header, with the authenticated part in front.
- *
- * A display name is a string the sender typed and nothing verifies it — SPF,
- * DKIM and DMARC all authenticate the domain, never the name attached to it, so
- * a message from `billing@evil.example` can call itself "PayPal Security" and
- * be perfectly well-signed. Mail clients lead with the name; this page leads
- * with the address and demotes the name to a grey aside, because the question
- * being asked here is who actually sent this.
- *
- * The untouched header stays in `title` — the decomposition is a reading aid,
- * not a claim to have improved on the original.
- */
 export function Addresses({
   header,
   className,
-  /**
-   * Address only, no display name.
-   *
-   * A listing column is the one place the name costs more than it gives: it
-   * doubles the width of every cell to repeat what the address already says,
-   * and it is attacker-controlled, so `"support@yourbank.com" <x@evil.tld>`
-   * reads as the bank until the row is wide enough to show both. The full
-   * header stays in the tooltip, and the detail page still shows names.
-   */
   bare,
 }: {
   header: string;
@@ -440,14 +378,6 @@ export function Addresses({
   );
 }
 
-/**
- * A closed-by-default section, as a native `<details>`.
- *
- * No component from the registry, because the platform element is already the
- * whole feature: it is keyboard operable, it is announced as a disclosure, and
- * it opens with JavaScript disabled — which matters here, since what it hides
- * is the evidence you go looking for when something else on the page is broken.
- */
 export function Disclosure({
   summary,
   children,
@@ -481,15 +411,6 @@ const textLinkVariants = cva(
   },
 );
 
-/**
- * A link in running text or in a table cell.
- *
- * `render` rather than a `to` prop, following the registry's own convention: the
- * download and raw-message links must be real navigations to a resource route,
- * while a link between two dashboard pages should stay client-side, and only the
- * caller knows which it is — `<TextLink href>` for the former,
- * `<TextLink render={<Link to=… />}>` for the latter.
- */
 export function TextLink({
   className,
   variant,
@@ -542,14 +463,6 @@ export function Note({ className, children, ...props }: React.ComponentProps<"p"
   );
 }
 
-/**
- * Keyset pagination, forward only.
- *
- * There is no "Newer" because there is no back cursor to build it from — the
- * ULID cursor points one way. Browser back is the return path, and
- * offering a control that would have to re-query from the top to fake it would
- * be slower than the button the browser already has.
- */
 export function Pager({ to }: { to: string }) {
   const { t } = useT();
   return (
@@ -561,13 +474,6 @@ export function Pager({ to }: { to: string }) {
   );
 }
 
-/**
- * The frame every listing sits in: one card, no padding of its own, the table
- * bleeding to its edges.
- *
- * Four pages were repeating the same three classes, and the one that got them
- * subtly wrong is the one that looked broken.
- */
 export function ListCard({ children }: { children: React.ReactNode }) {
   return <Card className="overflow-hidden py-0">{children}</Card>;
 }
@@ -612,15 +518,6 @@ export function PrimaryCell({
   );
 }
 
-/**
- * The facts a detail page is identified by, across the top rather than down the
- * side.
- *
- * A vertical `<Facts>` list of nine rows costs a screen before the page says
- * anything, and the reader scans a column of labels to find one value. These are
- * the three or four that answer "which message is this" — everything that is
- * evidence rather than identity belongs in the disclosure at the bottom.
- */
 export function KeyFacts({ children }: { children: React.ReactNode }) {
   return (
     <dl className="mb-6 grid grid-cols-2 gap-x-6 gap-y-4 border-b border-border pb-5 sm:grid-cols-3 lg:grid-cols-4">
@@ -648,14 +545,6 @@ export function KeyFact({
   );
 }
 
-/**
- * An id, and the only thing anyone does with an id.
- *
- * Every detail page in this dashboard shows at least one identifier that exists
- * to be pasted somewhere else — into a support thread, a `mailworker status`, a
- * provider's dashboard. Selecting a truncated monospace string by hand is the
- * step that was missing.
- */
 export function CopyButton({ value, label }: { value: string; label: string }) {
   const [copied, setCopied] = useState(false);
   const { t } = useT();
@@ -685,13 +574,6 @@ export function CopyButton({ value, label }: { value: string; label: string }) {
   );
 }
 
-/**
- * A GET form over the listing's own URL.
- *
- * `hidden` inputs rather than a merge in the submit handler: a plain form
- * submission replaces the whole query string, so a search typed while a filter
- * tab is active would otherwise silently clear the tab.
- */
 export function SearchForm({
   action,
   value,

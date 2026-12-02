@@ -8,15 +8,6 @@ import { seal } from "@web/workers/http/session";
 import { RouterContextProvider } from "react-router";
 import { beforeEach, describe, expect, it } from "vitest";
 
-/**
- * The outbound body frame.
- *
- * Tested through its loader rather than through a rendered page, for the same
- * reason as `dashboard.test.ts`: this suite does not build the client bundle.
- * That costs nothing here, because this route HAS no component — it returns a
- * `Response`, and the response is the whole thing worth checking.
- */
-
 const ADMIN_KEY = "test-bootstrap-key";
 const DOMAIN = "mail.example.com";
 const db = createDb(env.DB);
@@ -107,9 +98,6 @@ describe("GET /deliveries/:id/body", () => {
   });
 
   it("keeps inline CSS, so the preview looks like the message", async () => {
-    // The point of the whole route. Mail is styled inline, so this is what makes
-    // an approval page show the reviewer what the recipient will actually see
-    // rather than an outline of it.
     const id = await seedDelivery(
       '<td style="padding:32px;background:#ffffff" bgcolor="#ffffff">Hi</td>',
     );
@@ -138,10 +126,6 @@ describe("GET /deliveries/:id/body", () => {
   });
 
   it("is readable before dispatch, which is the point of it", async () => {
-    // The sent copy is only archived at dispatch. Nothing in this test has
-    // dispatched — there is no `send_email` binding in this environment — and
-    // the body is readable anyway. That is what makes an approval queue
-    // reviewable rather than a button that says yes to an id.
     const id = await seedDelivery("<p>Please check this before it goes.</p>");
     expect(await (await fetchBody(id)).text()).toContain("Please check this before it goes.");
   });
@@ -157,9 +141,6 @@ describe("GET /deliveries/:id/body", () => {
 
     expect(html).not.toContain("<script>");
     expect(html).not.toContain("onclick");
-    // CSP, which the browser enforces regardless of what the markup says. No
-    // `?images=1` escape hatch here, unlike inbound: we are the sender, so there
-    // is no privacy gain to trade for fetching arbitrary URLs.
     expect(csp).toContain("default-src 'none'");
     expect(csp).toContain("img-src data:");
     expect(csp).not.toContain("https:");

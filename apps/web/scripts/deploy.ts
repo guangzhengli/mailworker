@@ -1,26 +1,3 @@
-/**
- * `vite build && wrangler deploy` plus the steps that are mechanical enough to
- * automate — and a hard stop in front of the two that are not.
- *
- * The bare pair is correct for a code-only change, which is most of them.
- * Everything below exists because a handful of changes need one extra step in a
- * specific order, and the cost of getting that order wrong is production
- * errors for the length of a deploy, or mail that never goes out. The rule this
- * follows throughout: automate what has one right answer, refuse what needs a
- * decision. Never guess in between.
- *
- *   pnpm ship
- *   pnpm ship --dry-run     # guards and plan only, nothing is changed
- *
- * `ship`, not `deploy`, because `pnpm deploy` is a pnpm built-in: it parses the
- * flags itself and `--dry-run` never reaches this file — which is how a dry run
- * shipped a real deploy once already. The `deploy` script still points here for
- * muscle memory, but flags only survive as `pnpm run deploy -- --dry-run`.
- *
- * What it will not do, ever: create a resource for a new binding, or decide
- * that a queue payload change is safe. Those are `update-mailworker`'s.
- */
-
 import { execFileSync } from "node:child_process";
 import {
   existsSync,
@@ -42,15 +19,6 @@ const WORKER = "mailworker";
 /** Deploy is a mutation; --dry-run stops after the plan. */
 const DRY_RUN = process.argv.includes("--dry-run");
 
-/**
- * SQL that the still-running old code could trip over.
- *
- * Matched on the statement text because that is the only signal available —
- * drizzle does not label its output. Deliberately over-eager: a false positive
- * costs one `-- mailworker: after-deploy` line, a false negative costs an
- * outage. `__new_` catches drizzle's table-rebuild, which is how SQLite spells
- * every column drop and constraint change.
- */
 const DESTRUCTIVE = [
   /\bDROP\s+TABLE\b/i,
   /\bDROP\s+COLUMN\b/i,
@@ -81,14 +49,6 @@ function fail(reason: string, fix: string[]): never {
   process.exit(1);
 }
 
-/**
- * The two edits this repo keeps out of git on purpose.
- *
- * They live only in the working tree, so any checkout, stash or fresh clone
- * loses them — and the resulting deploy fails in a way that does not name the
- * cause. Checking the raw text rather than parsing JSONC because that is all
- * this needs, and a comment-stripping parser is one more thing to be wrong.
- */
 function checkConfig(): void {
   const text = readFileSync(CONFIG, "utf8");
 
@@ -108,13 +68,6 @@ function checkConfig(): void {
   }
 }
 
-/**
- * Every bound Durable Object class must appear somewhere in the migration
- * history, or the deploy fails with an error that does not say which class.
- *
- * Reads the config wrangler itself resolved during the build — plain JSON, no
- * comments, and the same bytes that are about to ship.
- */
 function checkDurableObjects(): void {
   const resolved = join(WEB_DIR, "build/server/wrangler.json");
   if (!existsSync(resolved)) return;
@@ -148,15 +101,6 @@ interface MigrationPlan {
   readonly after: string[];
 }
 
-/**
- * Split the unapplied migrations by which side of the deploy they belong on.
- *
- * Expand/contract: additive DDL goes first, because old code ignores a column
- * it does not know about. Destructive DDL goes last, because the old code is
- * still running and still querying what is about to disappear. Getting it
- * backwards is errors for the length of the deploy, which is why an
- * unclassifiable file stops here instead of picking a side.
- */
 function planMigrations(): MigrationPlan {
   const listed = wrangler(["d1", "migrations", "list", DB, "--remote"], true);
   if (/No migrations to apply/i.test(listed)) return { before: [], after: [] };
@@ -204,14 +148,6 @@ function planMigrations(): MigrationPlan {
   return { before, after };
 }
 
-/**
- * Apply only the expand side of a mixed plan.
- *
- * Wrangler supports one migrations_pattern per D1 binding. A short-lived
- * sibling config narrows that pattern to the reviewed additive files while
- * retaining the same database binding and project-relative migrations path.
- * The normal config is restored for the deploy and the contract pass.
- */
 function applyBeforeMigrations(plan: MigrationPlan): void {
   if (plan.after.length === 0) {
     wrangler(["d1", "migrations", "apply", DB, "--remote"]);
@@ -256,15 +192,6 @@ function recordRollbackTarget(): string | null {
   return version;
 }
 
-/**
- * The one thing here that only warns.
- *
- * At the moment of a deploy the dispatch queue may still hold messages the old
- * code enqueued, which the new consumer will read. A shape it cannot parse
- * retries three times and lands in the DLQ — for dispatch, that is mail that
- * never went out. No static check can tell a compatible interface edit from an
- * incompatible one, so this points at the file and stops pretending.
- */
 function warnOnQueuePayload(): void {
   const changed = run(
     "git",
@@ -287,13 +214,6 @@ function deploymentUrl(): string | null {
   return route === undefined ? null : `https://${route}`;
 }
 
-/**
- * A deploy that printed "Deployed" is not a deploy that works.
- *
- * 401 from `/v1` is the pass: the router is alive and correctly refusing an
- * unauthenticated request. Retried because routes and assets propagate after
- * the deploy prints, and the transient failure reads exactly like a real one.
- */
 async function smokeTest(url: string): Promise<void> {
   for (let attempt = 1; attempt <= 5; attempt++) {
     try {
@@ -340,9 +260,6 @@ async function main(): Promise<void> {
     applyBeforeMigrations(plan);
   }
 
-  // Never skipped. assets.directory points at build/client, so a deploy without
-  // a build ships new Worker code beside the previous dashboard bundle — a
-  // mismatch that reads as a caching bug.
   run("./node_modules/.bin/vite", ["build"]);
   checkDurableObjects();
   wrangler(["deploy"]);

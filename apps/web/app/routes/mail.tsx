@@ -120,11 +120,6 @@ export async function loader({ context, request }: Route.LoaderArgs) {
   });
 }
 
-/**
- * State changes for one or many messages, and muting an address. Posted by
- * fetchers from the list, the reading pane and the keyboard, so it answers with
- * data rather than a redirect and reports failures inline.
- */
 export async function action({ context, request }: Route.ActionArgs) {
   return await page(
     context,

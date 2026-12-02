@@ -1,19 +1,5 @@
 import type { Catalog } from "@web/app/i18n/locales/en";
 
-/**
- * `satisfies Catalog` is the whole quality gate for this file.
- *
- * A missing key fails the build, and so does one that no longer exists in
- * English. What it cannot check is that a message's `{placeholders}` survived
- * translation, because the values here are widened to `string` — that is what
- * `test/i18n.test.ts` is for.
- *
- * Technical product names and protocol fields stay in their established form:
- * `Mailworker`, `Email Routing`, `Email Sending`, `Workers Paid`, `Message-ID`,
- * `Reply-To`, and `spf`/`dkim`/`dmarc`. Human-facing workflow states are
- * translated into clear Chinese; the raw wire value remains available under
- * delivery details when someone needs to compare it with logs or the API.
- */
 export const zh = {
   messages: {
     "common.cancel": "取消",

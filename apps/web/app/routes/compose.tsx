@@ -15,11 +15,6 @@ export const meta: Route.MetaFunction = ({ matches }) => [
   { title: translate(localeFromMatches(matches), "compose.pageTitle") },
 ];
 
-/**
- * Every send from the dashboard is attributed to the managed `console` identity
- * rather than to the session: a session is usually an admin key,
- * and admin is exempt from the sender rule, the allowlist and the quota.
- */
 export async function loader({ context, request }: Route.LoaderArgs) {
   return await page(context, request, async ({ caller, services }) => {
     if (!can(caller, "admin")) throw new Response("Admin access required.", { status: 403 });

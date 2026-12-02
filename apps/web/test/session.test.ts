@@ -10,23 +10,6 @@ import {
 } from "@web/workers/http/session";
 import { beforeEach, describe, expect, it } from "vitest";
 
-/**
- * The dashboard's credential.
- *
- * Two things are being proven here, and the second is the one that would be
- * expensive to discover later:
- *
- *   1. A sealed cookie round-trips, and every way of it being wrong — expired,
- *      tampered, sealed under a different secret, naming a revoked key — comes
- *      back as "not signed in" rather than as a partially-trusted caller.
- *   2. `/v1` does not accept the cookie at all. That is what makes every
- *      mutating endpoint under `/v1` unreachable by CSRF: a browser attaches
- *      cookies to a cross-site request it was tricked into making, and does not
- *      attach an `Authorization` header. It is asserted rather than assumed
- *      because the natural "convenience" change — letting the API read the
- *      session too — silently deletes the property.
- */
-
 const ADMIN_KEY = "test-bootstrap-key";
 const db = createDb(env.DB);
 
@@ -78,9 +61,6 @@ describe("sealing", () => {
   });
 
   it("cannot issue a session when no secret is configured", async () => {
-    // Omitted rather than set to `undefined`: with `exactOptionalPropertyTypes`
-    // those are different types, and the deployment being described here is one
-    // where the secret was never set at all.
     const { MAILWORKER_ADMIN_KEY, MAILWORKER_SESSION_SECRET, ...bare } = env;
     expect(await seal(bare, "mw_live_abc123_deadbeef", new Date())).toBeNull();
   });

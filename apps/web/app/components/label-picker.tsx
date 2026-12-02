@@ -7,11 +7,6 @@ import { CheckIcon, PlusIcon, TagIcon } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { useRouteLoaderData } from "react-router";
 
-/**
- * Apply or remove labels. Typing a name that does not exist yet offers to
- * create it, because labels are created by first use — there is no separate
- * "new label" step anywhere in the product.
- */
 export function LabelPicker({
   applied,
   onAdd,

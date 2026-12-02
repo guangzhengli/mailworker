@@ -1,11 +1,6 @@
 import { cn } from "@web/app/lib/utils";
 import type * as React from "react";
 
-/**
- * `rounded-control` rather than the `rounded-4xl` of `Input`: the pill radius
- * reads as a control on a 36px-tall single line and as a lozenge on a twelve-row
- * box.
- */
 function Textarea({ className, ...props }: React.ComponentProps<"textarea">) {
   return (
     <textarea

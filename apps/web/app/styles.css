@@ -1,42 +1,9 @@
-/*
- * The design system.
- *
- * Layering, from the bottom up:
- *
- *   1. Fonts, self-hosted. A dashboard that sets `referrer: no-referrer`
- *      (root.tsx) should not then ask fonts.googleapis.com for a stylesheet on
- *      every cold load — the request itself leaks that someone opened this
- *      deployment. Bundled instead, so the Worker serves everything it needs.
- *   2. Raw token values, `:root` and `.dark`. The single source of truth for
- *      colour, radius and shadow.
- *   3. `@theme inline` — republishes those tokens as Tailwind utilities. The
- *      `inline` keyword keeps them as live `var()` references rather than
- *      resolving them at build time, which is the only reason a single
- *      stylesheet can serve both themes.
- *   4. Base layer — the handful of element defaults worth setting globally.
- *
- * Everything visual reads from step 2. Nothing in `app/` should hardcode a
- * colour: if a value is worth using twice it is worth a token, and a token is
- * what makes light and dark stay in agreement without anyone maintaining two
- * lists.
- */
 
 @import "tailwindcss";
 
 @import "@fontsource-variable/inter";
 @import "@fontsource-variable/jetbrains-mono";
 
-/*
- * Class-based rather than `prefers-color-scheme`, which is a change from the
- * stylesheet this replaced.
- *
- * The reason is specific to this product: message bodies are third-party HTML,
- * rendered in a sandboxed iframe with the sender's own styling and overwhelmingly
- * authored light. Someone reading mail on a dark OS needs to put the chrome in
- * light too so the page stops fighting the thing it frames — and that is a
- * per-task decision the OS setting cannot express. The default still follows the
- * system; see ThemeScript in root.tsx.
- */
 @custom-variant dark (&:is(.dark *));
 
 :root {
@@ -73,27 +40,6 @@
   --sidebar-border: oklch(0.8994 0.0064 255.4779);
   --sidebar-ring: oklch(0.6007 0.1903 257.9419);
 
-  /*
-   * `Variable` suffix: the fontsource packages installed here ship variable
-   * fonts, whose family name carries it. Without the suffix the @font-face
-   * rules above never match and both stacks silently fall through to the
-   * system default — which looks close enough on a Mac to ship by accident.
-   *
-   * Deliberately NOT redefined under `.dark`. Reflowing every line of text on
-   * a theme toggle is a bug wearing a token's clothes.
-   */
-  /*
-   * The CJK names after the Latin ones are load-bearing now that the dashboard
-   * ships Chinese. Inter and JetBrains Mono subset latin, latin-ext, greek and
-   * cyrillic and carry no Han at all, so every Chinese glyph comes from a
-   * fallback — and left unnamed, that fallback is whatever the browser reaches
-   * for, which on Windows is a serif by default. Naming the platform faces keeps
-   * Latin on Inter and hands Han to the font each OS actually designed for it.
-   *
-   * System faces rather than a webfont, deliberately: a subsetted CJK webfont is
-   * still megabytes, which the dependency budget would decline for a dashboard
-   * whose whole point is being cheap to open.
-   */
   --font-sans: "Inter Variable", Inter, system-ui, -apple-system, "PingFang SC",
     "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
   --font-serif: Georgia, serif;
@@ -356,11 +302,6 @@
     @apply bg-background text-body font-sans antialiased;
   }
 
-  /*
-   * Message ids, inbox addresses, API key prefixes and delivery ids are read
-   * character by character and compared against something pasted from a
-   * terminal, so digits have to be the same width everywhere they appear.
-   */
   code,
   kbd,
   samp,

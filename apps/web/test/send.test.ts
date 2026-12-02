@@ -11,16 +11,6 @@ import { createDb, schema } from "@web/workers/adapters";
 import { toProviderEvent } from "@web/workers/queue";
 import { beforeEach, describe, expect, it } from "vitest";
 
-/**
- * The outbound half, against a real D1.
- *
- * There is no `send_email` binding here — deliberately. The test environment is
- * the same shape as a Free-plan deployment: it can receive, and a send gets as
- * far as a durable decision and then stops. That covers everything up to the
- * network call, which is exactly the part with rules in it: idempotency, the
- * policy gates, the state machine, the approval hold.
- */
-
 const ADMIN_KEY = "test-bootstrap-key";
 const DOMAIN = "mail.example.com";
 
@@ -112,9 +102,6 @@ describe("POST /v1/send", () => {
     const first = await post(inbox.address, {}, { "Idempotency-Key": "abc-123" });
     const second = await post(inbox.address, {}, { "Idempotency-Key": "abc-123" });
 
-    // Same delivery, and NOT re-sent — a caller retrying after a timeout gets
-    // the first submission back rather than a second message going out. The
-    // The same request returns its durable original decision.
     expect(second.body.outcome).toBe("duplicate");
     expect(second.response.status).toBe(200);
     expect(second.body.delivery.id).toBe(first.body.delivery.id);
@@ -261,10 +248,6 @@ describe("POST /v1/send/batch", () => {
       { from: inbox.address, to: ["b@elsewhere.test"], subject: "Two", text: "y" },
     ]);
 
-    // 207 even when everything succeeded. A status that varied with the
-    // contents would mean a client had to handle three shapes on the happy
-    // path, and the failure mode of getting that wrong is silently dropping the
-    // one message a gate refused.
     expect(response.status).toBe(207);
     expect(body.accepted).toBe(2);
     expect(body.failed).toBe(0);
@@ -357,9 +340,6 @@ describe("GET /v1/send/:id", () => {
     ).json()) as DeliveryTimelineDto;
 
     expect(timeline.delivery.id).toBe(body.delivery.id);
-    // Empty is the correct answer, not a missing one: the provider has not said
-    // anything yet, which is the whole reason this endpoint exists separately
-    // from the send response.
     expect(timeline.events).toEqual([]);
   });
 });
@@ -487,11 +467,6 @@ describe("suppressions", () => {
   });
 });
 
-/**
- * The event envelope is the one input we neither generate nor validate at a
- * schema boundary, and a `TypeError` here becomes an infinite retry rather than
- * a stack trace anyone reads. So it is tested as a parser, in isolation.
- */
 describe("toProviderEvent", () => {
   it("flattens a delivered event", () => {
     const body = {
@@ -604,9 +579,6 @@ describe("toProviderEvent", () => {
   });
 
   it("returns null for unknown or malformed v1 envelopes", () => {
-    // Acked rather than retried by the consumer. Cloudflare may add event
-    // types, and a message we will never understand would otherwise cycle
-    // through every retry and land in the DLQ on every deploy.
     expect(toProviderEvent({ type: "cf.email.sending.message.invented" })).toBeNull();
     expect(toProviderEvent({ type: "cf.email.sending.message.delivered" })).toBeNull();
     expect(

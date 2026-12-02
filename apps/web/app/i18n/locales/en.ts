@@ -1,18 +1,5 @@
 import type { ErrorCode } from "@mailworker/contract";
 
-/**
- * The source of truth for every string the dashboard renders.
- *
- * `as const` is load-bearing: the literal types are what let `t()` extract a
- * message's `{placeholders}` at compile time and require exactly those variables
- * at the call site. Widen this and a forgotten interpolation becomes a literal
- * `{count}` on the page instead of a type error.
- *
- * Lists, tabs and navigation use business words. Human-facing delivery states
- * are translated, while the raw wire value stays visible in technical details
- * for anyone comparing the page with a log or the API. Making a person learn the
- * state machine before they can choose a tab is what this rebalance corrects.
- */
 export const en = {
   messages: {
     "common.cancel": "Cancel",
@@ -608,7 +595,6 @@ export const en = {
     suppressed_recipient: "That recipient is suppressed.",
     approval_required: "This message is still waiting for approval.",
     message_too_large: "This message is over the 5 MiB sending limit.",
-
     unauthorized: "Sign in to continue.",
     forbidden: "This credential is not allowed to do that.",
 

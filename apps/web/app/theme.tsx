@@ -5,16 +5,6 @@ export type ResolvedTheme = "light" | "dark";
 
 const STORAGE_KEY = "mailworker-theme";
 
-/**
- * The page background per resolved theme, as a literal.
- *
- * Duplicating `--background` from styles.css is deliberate and the duplication
- * is the point: ThemeScript runs before any stylesheet has arrived, so it
- * cannot read a custom property that does not exist yet. Without it the browser
- * paints its own default white in the gap between navigation and CSS — a white
- * flash on every hard reload in dark mode. styles.css remains the source of
- * truth and overrides these the moment it loads.
- */
 const PAGE_BG: Record<ResolvedTheme, string> = {
   light: "oklch(0.9700 0.0029 264.5420)",
   dark: "oklch(0.1492 0.0093 263.9667)",
@@ -48,15 +38,6 @@ function apply(resolved: ResolvedTheme) {
 }
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  /**
-   * "system" on both sides of hydration, always.
-   *
-   * The server cannot know what is in localStorage, so any other initial value
-   * would be a guess that React reconciles into a mismatch warning and a
-   * one-frame flicker. ThemeScript has already put the correct class on <html>
-   * by this point — this state only has to catch up, and the effect below does
-   * that after mount without React ever having rendered the wrong thing.
-   */
   const [theme, setThemeState] = useState<Theme>("system");
   const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>("light");
 
@@ -92,14 +73,6 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   return <ThemeContext value={{ theme, resolvedTheme, setTheme }}>{children}</ThemeContext>;
 }
 
-/**
- * Runs in <head>, before first paint, before hydration.
- *
- * Everything it touches — the class and the inline background — is what the
- * provider above would have set anyway; doing it here just means it happens
- * before the user can see the wrong version. Kept to one statement per line and
- * wrapped in try/catch because a thrown error here blocks the whole document.
- */
 export function ThemeScript() {
   const script = `
 (function () {

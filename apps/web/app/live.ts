@@ -2,20 +2,6 @@ import type { LiveEvent } from "@web/workers/waiter";
 import { useEffect, useRef, useState } from "react";
 import { useRevalidator } from "react-router";
 
-/**
- * "Mail arrived" from the server, turned into "this page is out of date".
- *
- * The connection carries an event, not a message (see `MessageWaiter`), and this
- * hook does the only sensible thing with one: re-run the route's loader. That
- * keeps the server as the sole author of what the page shows — the search
- * filter, the cursor, the caller's scopes and the unseen styling all keep
- * working, unchanged, because none of them moved to the client.
- *
- * `inboxId` is passed to the server rather than compared here. A tab open on one
- * inbox should not be woken by mail for another, and the filter belongs on the
- * side that can decide not to send.
- */
-
 export type LiveStatus = "connecting" | "live" | "offline";
 
 /** Roughly the interval an idle proxy will tolerate, halved. */
@@ -29,13 +15,6 @@ export function useLiveMail(inboxId?: string): LiveStatus {
   const revalidator = useRevalidator();
   const [status, setStatus] = useState<LiveStatus>("connecting");
 
-  /**
-   * Held in a ref and read at event time, not closed over by the effect.
-   * `useRevalidator` returns a new object whenever revalidation state changes,
-   * so depending on it would tear the socket down and rebuild it on every
-   * arrival — the connection would be dropped by the very thing it exists to
-   * trigger.
-   */
   const latest = useRef(revalidator);
   latest.current = revalidator;
 

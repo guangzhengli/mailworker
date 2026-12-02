@@ -12,17 +12,6 @@ import { createDb, D1Messages, schema } from "@web/workers/adapters";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 
-/**
- * The FTS5 index and the messages table are two copies of the same text, kept in
- * step by three triggers. This is the only place that can test them: the
- * in-memory store has no index to fall out of sync, so the conformance suite has
- * nothing to say here.
- *
- * The failure being guarded against is quiet. A broken trigger does not error —
- * search simply stops finding things, or starts finding messages that were
- * deleted months ago.
- */
-
 const ctx: Caller = {
   accountId: AccountId.parse("alice"),
   projectId: ProjectId.DEFAULT,
@@ -62,12 +51,6 @@ async function search(q: string): Promise<string[]> {
   return page.items.map((m) => m.subject);
 }
 
-/**
- * FTS5's own audit of an external-content index: it walks every posting and
- * checks it against the content table, and errors if they disagree. Stronger
- * than any search assertion, because it proves the two are consistent
- * everywhere rather than for the words a test happened to pick.
- */
 async function assertIndexMatchesTable(): Promise<void> {
   await env.DB.prepare(
     "INSERT INTO messages_fts(messages_fts, rank) VALUES('integrity-check', 1)",
@@ -114,10 +97,6 @@ describe("messages_fts triggers", () => {
     await messages.insert(ctx, message);
     await messages.setSeen(ctx, message.id, true);
 
-    // The update trigger is scoped `OF subject, body_text` so that marking a
-    // message read — the most frequent write in the system — does not delete and
-    // rebuild a posting list for text that did not change. This proves the
-    // narrowing did not also stop the index from being correct.
     expect(await search("invoice")).toEqual(["Invoice 4821"]);
     await assertIndexMatchesTable();
   });
@@ -129,9 +108,6 @@ describe("messages_fts triggers", () => {
     );
     await messages.insert(ctx, aMessage("Receipt 4822", "Thanks."));
 
-    // The whole address as one token: `fullTextFilter` quotes it, and FTS5
-    // tokenizes a quoted string into a phrase, so `alice vendor example` has to
-    // appear consecutively — which is exactly how the header indexed it.
     expect(await search("alice@vendor.example")).toEqual(["Invoice 4821"]);
     // The display name is in the header too, so it is searchable as well.
     expect(await search("cheng")).toEqual(["Invoice 4821"]);
@@ -144,22 +120,10 @@ describe("messages_fts triggers", () => {
     await messages.insert(ctx, aMessage("Invoice 4821", "Payment is overdue."));
     const bob: Caller = { ...ctx, accountId: AccountId.parse("bob") };
 
-    // FTS5 knows nothing about tenancy — the index spans every account. The
-    // account filter lives in the outer query, which is exactly why this is
-    // worth asserting rather than assuming.
     expect((await messages.list(bob, { q: "invoice" })).items).toEqual([]);
   });
 });
 
-/**
- * What the tokenizer choice actually buys, asserted in the language that broke.
- *
- * The default `unicode61` tokenizer splits on non-alphanumerics, which assumes
- * words are delimited by spaces. An entire run of Han characters is therefore
- * ONE token, and `验证码` could not find `您的验证码是483920` — not a ranking
- * problem, a zero-results problem. Migration 0006 switches to `trigram`; these
- * are the cases that would regress if it were ever switched back.
- */
 describe("search across languages", () => {
   beforeEach(async () => {
     await db.batch([db.delete(schema.attachments), db.delete(schema.messages)]);
@@ -180,9 +144,6 @@ describe("search across languages", () => {
     await messages.insert(ctx, aMessage("发货", "订单已发货，请查收发票"));
     await messages.insert(ctx, aMessage("验证", "您的验证码是483920"));
 
-    // A trigram index holds no posting shorter than three characters, and FTS5
-    // reports that as zero rows rather than as an error. 订单 and 发票 are
-    // perfectly ordinary words, so the adapter routes them to a LIKE scan.
     expect(await search("订单")).toEqual(["发货"]);
     expect(await search("发票")).toEqual(["发货"]);
     // And the fallback still has to be a filter, not a pass-through.

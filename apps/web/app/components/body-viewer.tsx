@@ -6,31 +6,11 @@ import { DownloadIcon, ImageIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 
-/**
- * How tall the body frame may be before it goes back to scrolling itself.
- *
- * The lower bound is so an empty or one-line body still reads as a panel rather
- * than a seam. The upper bound is the safety net on a number that arrives from
- * inside the sandbox: a sender who reports a height of 10⁷ would otherwise get
- * the whole dashboard to themselves.
- */
 const BODY_MIN_HEIGHT = 220;
 const BODY_MAX_HEIGHT = 12_000;
 
 type View = "preview" | "text";
 
-/**
- * A message body, in whichever of its forms the reader asked for.
- *
- * One component for inbound and outbound, because the difference between them is
- * two props and the cost of it having been two components was visible: the sent
- * side never got the height reporter and read its bodies through a 384px window
- * with a scrollbar inside a scrollbar.
- *
- * The chosen view lives in the query string rather than in state. It survives a
- * reload, and "here is the plain-text of the thing that went out" is a link
- * someone can paste into an incident thread.
- */
 export function BodyViewer({
   src,
   hasHtml,
@@ -109,17 +89,6 @@ export function BodyViewer({
       </div>
 
       {view === "preview" ? (
-        /**
-         * `sandbox` without `allow-same-origin`: the frame gets an opaque origin,
-         * so even if the sanitizer were bypassed the script inside it has no
-         * access to this page, its cookies or its DOM. `allow-scripts` buys the
-         * height reporter; the nonce CSP the body route sets is what keeps it
-         * from buying anything else (see `body-frame.server.ts`).
-         *
-         * The white background is not a theme bug: message HTML is authored
-         * against a white canvas and reading it on the dark page turns black body
-         * text invisible. The frame is the sender's surface, not ours.
-         */
         <iframe
           ref={frame}
           title={t("body.frameTitle")}
@@ -171,15 +140,6 @@ function ViewTab({
   );
 }
 
-/**
- * The height the body frame reported for itself, clamped.
- *
- * The frame is cross-origin by construction, so its height cannot be measured
- * from here — it has to be sent. `source` is the check that matters on the way
- * in: the frame's opaque origin makes `event.origin` the string `"null"`, which
- * any other sandboxed frame on the page would also produce, whereas the window
- * reference identifies exactly one frame.
- */
 function useFrameHeight(src: string): [React.RefObject<HTMLIFrameElement | null>, number] {
   const frame = useRef<HTMLIFrameElement>(null);
   const [measured, setMeasured] = useState<{ src: string; height: number } | null>(null);
@@ -198,8 +158,5 @@ function useFrameHeight(src: string): [React.RefObject<HTMLIFrameElement | null>
     return () => window.removeEventListener("message", onMessage);
   }, [src]);
 
-  // Tagged with the body it was measured against, so switching to text or
-  // allowing images drops back to the floor and grows again — a frame holding
-  // the previous body's height would open on a screen of white.
   return [frame, measured?.src === src ? measured.height : BODY_MIN_HEIGHT];
 }

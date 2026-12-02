@@ -1,15 +1,6 @@
 import type { DeliveryStatus } from "@mailworker/core";
 import type { MessageKey } from "@web/app/i18n";
 
-/**
- * The four questions a person actually has about a send, and which wire statuses
- * answer each.
- *
- * The ten-status state machine is the right vocabulary for a log and the wrong
- * one for a filter bar: it makes someone learn the machine before they can pick
- * a tab. The human-facing label is shown on each row; the raw wire status stays
- * available in technical details for log and API correlation.
- */
 export type Bucket = "waiting" | "moving" | "problem" | "done";
 
 export const BUCKETS: readonly Bucket[] = ["waiting", "moving", "problem", "done"];
@@ -46,12 +37,6 @@ export const BUCKET_LABEL = {
   done: "sent.bucket.done",
 } as const satisfies Record<Bucket, MessageKey>;
 
-/**
- * What to do about a delivery that ended badly.
- *
- * The timeline says what the provider said; this says what it means for the
- * person reading it. Absent for the endings that need no action.
- */
 const NEXT_STEP = {
   dispatching: "delivery.next.dispatching",
   bounced: "delivery.next.bounced",
@@ -61,11 +46,6 @@ const NEXT_STEP = {
   deferred: "delivery.next.deferred",
 } as const satisfies Partial<Record<DeliveryStatus, MessageKey>>;
 
-/**
- * The key is looked up rather than indexed so the narrow literal union survives:
- * `t()` derives a message's required variables from its key, and a widened
- * `MessageKey` would make every call demand an interpolation argument.
- */
 export function nextStepFor(
   status: DeliveryStatus,
 ): (typeof NEXT_STEP)[keyof typeof NEXT_STEP] | null {

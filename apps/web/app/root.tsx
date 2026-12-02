@@ -21,31 +21,14 @@ export const links: Route.LinksFunction = () => [
   { rel: "icon", href: "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'/>" },
 ];
 
-/**
- * The locale, resolved once per request, before anything renders.
- *
- * It has to be here rather than per page: the language is a property of the
- * document — `<html lang>`, the error boundary, the shell — and a page-level
- * loader would resolve it after the layout above it had already rendered.
- */
 export function loader({ request }: Route.LoaderArgs) {
   return { locale: localeFromRequest(request) };
 }
 
 export function Layout({ children }: { children: React.ReactNode }) {
-  /**
-   * Not `loaderData`: `Layout` also wraps the error boundary, and when the root
-   * loader itself is what threw there is no data to destructure. The hook
-   * returns undefined in that case and English is the honest fallback.
-   */
   const locale = useRouteLoaderData<typeof loader>("root")?.locale ?? "en";
 
   return (
-    /**
-     * `suppressHydrationWarning` on <html> only, and only because ThemeScript
-     * adds a class the server did not render. Scoped to this one element so a
-     * genuine mismatch anywhere below still surfaces.
-     */
     <html lang={locale} suppressHydrationWarning>
       <head>
         <meta charSet="utf-8" />
@@ -85,20 +68,6 @@ export default function App() {
   return <Outlet />;
 }
 
-/**
- * The message, not the stack.
- *
- * A dashboard error is usually a domain error that already carries a sentence
- * written for a person — "This credential lacks the admin scope" — and printing
- * a stack over it would bury the one useful line. In development React Router
- * still logs the full error to the console, which is where a stack belongs.
- *
- * Two lines rather than one, once the codes are translated: the localised
- * sentence says what class of thing went wrong, and the domain's own message
- * below it names the id or the address it went wrong on. Neither substitutes for
- * the other, and the catalogue's English is written as a paraphrase precisely so
- * that seeing both is not reading the same words twice.
- */
 export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
   const { t, locale } = useT();
   const routed = isRouteErrorResponse(error);

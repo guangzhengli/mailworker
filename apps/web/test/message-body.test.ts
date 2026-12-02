@@ -9,18 +9,6 @@ import { seal } from "@web/workers/http/session";
 import { RouterContextProvider } from "react-router";
 import { beforeEach, describe, expect, it } from "vitest";
 
-/**
- * The inbound body frame.
- *
- * The route runs one script of its own — the height reporter — which is the
- * only reason the frame is allowed to run scripts at all. That makes the CSP it
- * emits a load-bearing part of the page rather than a header nobody reads, so
- * it is asserted here: a nonce that changes per response, and no second way in.
- *
- * Tested through the loader, like `delivery-body.test.ts`, because the route
- * has no component — the `Response` is the whole thing worth checking.
- */
-
 const ADMIN_KEY = "test-bootstrap-key";
 const DOMAIN = "mail.example.com";
 const db = createDb(env.DB);
@@ -146,9 +134,6 @@ describe("GET /messages/:id/body", () => {
     expect(html.match(/<script/g)).toHaveLength(1);
     expect(html).toContain(`<script nonce="${nonce}">`);
     expect(html).toContain("mailworkerBodyHeight");
-    // No blanket escape hatch alongside the nonce, or the nonce buys nothing.
-    // `style-src` keeps its `'unsafe-inline'` — inline CSS is how mail is
-    // styled — so the check has to be scoped to the script directive.
     expect(csp).toContain("default-src 'none'");
     expect(/script-src[^;]*unsafe-(inline|eval)/.test(csp)).toBe(false);
 

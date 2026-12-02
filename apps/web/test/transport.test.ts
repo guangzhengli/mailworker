@@ -39,9 +39,6 @@ function spy() {
 
 describe("CloudflareTransport", () => {
   it("never sends Message-ID, which the header allowlist rejects", async () => {
-    // Email Sending mints its own and answers E_HEADER_NOT_ALLOWED to ours —
-    // a permanent failure for every send, which is how this reached production
-    // once already.
     const { binding, calls } = spy();
     await new CloudflareTransport(binding).dispatch(caller, request());
 
@@ -80,16 +77,6 @@ describe("CloudflareTransport", () => {
   });
 });
 
-/**
- * Whether a failed send is tried again.
- *
- * Worth testing at this granularity because the two code conventions in play
- * are inverses of each other: over SMTP 4xx means "try again later" and 5xx
- * means "never", while over HTTP 4xx is the caller's fault and 5xx is the
- * server's. Reading one as the other is not a near miss — it is wrong in every
- * case, in the direction that either burns quota against a wall or silently
- * drops mail that would have gone out a minute later.
- */
 describe("classifyFailure", () => {
   it("uses documented Workers binding error codes before message wording", () => {
     expect(classifyFailure({ code: "E_RATE_LIMIT_EXCEEDED" }, "invalid recipient")).toEqual({

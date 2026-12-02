@@ -167,14 +167,6 @@ export function isErrorCode(value: unknown): value is ErrorCode {
   return typeof value === "string" && (ERROR_CODES as readonly string[]).includes(value);
 }
 
-/**
- * Picks a locale from an `Accept-Language` header.
- *
- * Quality values are honoured because a browser configured with English first
- * and Chinese second means it; `zh-TW` and `zh-Hant` match `zh` on the primary
- * subtag, which is a deliberate simplification — this catalog is Simplified, and
- * serving it to a Traditional reader is better than serving them English.
- */
 export function negotiate(acceptLanguage: string | null): Locale {
   if (acceptLanguage === null) return DEFAULT_LOCALE;
 
@@ -201,25 +193,7 @@ export function negotiate(acceptLanguage: string | null): Locale {
   return DEFAULT_LOCALE;
 }
 
-/**
- * The locale for a `meta` function, which is not a component and so cannot use
- * the hook below.
- *
- * React Router hands `meta` the matched routes and their loader data, and the
- * root's carries the locale — so a page title is translated from the same value
- * the page body used, rather than from a second negotiation that could disagree.
- *
- * The field is `loaderData`, not `data`. Both names appear in React Router's own
- * API — `useMatches` gives `UIMatch.data` — but `MetaMatch` uses `loaderData`,
- * and reading the wrong one silently returns English for every page title while
- * the page body translates correctly. Hence the parameter requires `loaderData`
- * rather than accepting it optionally: if a future version renames it again, the
- * call sites stop compiling instead of quietly reverting to English.
- */
 export function localeFromMatches(
-  // `| undefined` because React Router's generated `Matches` includes it for the
-  // routes a given path did not match. `loaderData` stays required on the rest,
-  // which is what keeps a rename from compiling.
   matches: ReadonlyArray<{ readonly id: string; readonly loaderData: unknown } | undefined>,
 ): Locale {
   const rootData = matches.find((match) => match?.id === "root")?.loaderData;

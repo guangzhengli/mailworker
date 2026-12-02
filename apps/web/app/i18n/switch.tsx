@@ -2,14 +2,6 @@ import { Button } from "@web/app/components/ui/button";
 import { LOCALES, type Locale, useT } from "@web/app/i18n";
 import { Form, useLocation } from "react-router";
 
-/**
- * How each locale names itself, long and short.
- *
- * Endonyms, never translated: a reader looking for their own language has to
- * recognise it in the language they already read, which is the one thing a
- * translated language name cannot do. The short form is what fits in a 32px
- * button.
- */
 export const LOCALE_NAMES: Readonly<
   Record<Locale, { readonly long: string; readonly short: string }>
 > = {
@@ -17,15 +9,6 @@ export const LOCALE_NAMES: Readonly<
   zh: { long: "中文", short: "中" },
 };
 
-/**
- * The parts of a language switch that must not be written twice.
- *
- * `?return=` is the security-relevant half — `routes/locale.tsx` only honours a
- * same-origin path — and `useLocation` is where it comes from rather than the
- * `Referer` header: the path the reader is looking at is a thing this component
- * already knows, and asking the browser for it instead would make the switch
- * depend on a header that the document's referrer policy is free to strip.
- */
 export function useLocaleSwitch(): {
   readonly locale: Locale;
   readonly next: Locale;

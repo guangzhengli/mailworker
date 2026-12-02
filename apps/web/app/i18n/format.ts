@@ -1,15 +1,5 @@
 import type { Locale } from "@web/app/i18n";
 
-/**
- * Dates and relative times, per locale, via the platform.
- *
- * workerd ships full ICU, so this needs no data and no dependency: the same
- * option bags that produced `29 Jul 2026, 10:30:00` in English produce
- * `2026年7月29日 10:30:00` in Chinese. Verified in the workerd test pool rather
- * than assumed — Workers having complete locale data is the premise the whole
- * no-library decision rests on.
- */
-
 /** The BCP 47 tag to format with. `en-GB` because the day-month order was the existing choice. */
 const TAGS: Readonly<Record<Locale, string>> = { en: "en-GB", zh: "zh-CN" };
 
@@ -46,13 +36,6 @@ function absoluteFor(locale: Locale): Intl.DateTimeFormat {
 function relativeFor(locale: Locale): Intl.RelativeTimeFormat {
   const hit = relative.get(locale);
   if (hit !== undefined) return hit;
-  /**
-   * `narrow` and `numeric: "always"` reproduce the hand-written formatter this
-   * replaced, to the byte: `5m ago`, `3h ago`, `in 2d`. Chinese gets 5分钟前.
-   *
-   * `numeric: "auto"` would give "yesterday" and 明天, which read better in prose
-   * and worse in a log table where every other row is a number.
-   */
   const made = new Intl.RelativeTimeFormat(TAGS[locale], {
     style: "narrow",
     numeric: "always",

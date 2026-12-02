@@ -45,16 +45,6 @@ export async function loader({ context, request, params }: Route.LoaderArgs) {
     const id = Ulid.parse(params.id);
     const { delivery, events } = await services.delivery.timeline(caller, id);
 
-    /**
-     * The payload can be missing — retention swept it, or the send was rejected
-     * before one was ever written — and that must not take the page down with
-     * it. The timeline is the reason someone is here; the body is the reason
-     * they can act on it.
-     *
-     * As in `message.tsx`, `html` itself never reaches the browser as loader
-     * data. Only whether there IS one, so the component knows to mount the
-     * frame that fetches it under its own CSP.
-     */
     const preview = await services.delivery.preview(caller, id).catch(() => null);
 
     const agent =

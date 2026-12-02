@@ -27,15 +27,6 @@ export const meta: Route.MetaFunction = ({ matches }) => [
   { title: translate(localeFromMatches(matches), "approvals.pageTitle") },
 ];
 
-/**
- * The approval queue, as a queue.
- *
- * It used to be a status filter on the deliveries table with a one-word button
- * per row, which meant the only decision the dashboard exists to support was
- * made without the two things needed to make it: which gate held the message,
- * and what the message says. Both are on the card now, and there is a Reject —
- * a queue you can only say yes to is not a review.
- */
 export async function loader({ context, request }: Route.LoaderArgs) {
   return await page(context, request, async ({ caller, services }) => {
     const url = new URL(request.url);
@@ -51,12 +42,6 @@ export async function loader({ context, request }: Route.LoaderArgs) {
     ]);
     const identityNames = new Map(identities.map((identity) => [identity.id, identity.name]));
 
-    /**
-     * The body of every held send, read back so a reviewer decides on the
-     * message rather than on an id. This is the reason `readDeliveryBody` exists
-     * for non-dispatched deliveries: the archived sent copy is only written at
-     * dispatch, which is after the decision being made here.
-     */
     const previews = await Promise.all(
       held.items.map(async (delivery) => {
         const preview = await services.delivery.preview(caller, delivery.id).catch(() => null);
@@ -126,7 +111,6 @@ export default function Approvals({ loaderData, actionData }: Route.ComponentPro
   const compose = useCompose();
   const { locale } = useT();
 
-  // Keyed on the result object, so approving two in a row toasts twice.
   useEffect(() => {
     if (actionData === undefined) return;
     if (actionData.done === "approved") toast.success(t("approvals.approved"));

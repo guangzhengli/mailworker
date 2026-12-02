@@ -1,20 +1,5 @@
 import { DEFAULT_LOCALE, isLocale, type Locale, negotiate } from "@web/app/i18n";
 
-/**
- * Where the chosen locale lives, and why it is a cookie rather than
- * localStorage.
- *
- * `app/theme.tsx` keeps the theme in localStorage and fixes the page up in a
- * blocking `<script>` before first paint. That works for a CSS class and cannot
- * work for text: the HTML is rendered on the server, so the server has to know
- * the language before it renders anything. A client-side switch would mean
- * shipping English, hydrating, and then swapping every string — a visible flash
- * plus a hydration mismatch on every load.
- *
- * A cookie is sent with the request, so the very first byte of HTML is already
- * in the right language.
- */
-
 const COOKIE_NAME = "mw_locale";
 const ONE_YEAR_SECONDS = 365 * 24 * 60 * 60;
 
@@ -24,14 +9,6 @@ export function localeFromRequest(request: Request): Locale {
   return negotiate(request.headers.get("Accept-Language"));
 }
 
-/**
- * `HttpOnly` because nothing in the browser needs to read this — the rendered
- * page is already in the right language, and the locale is in root loader data
- * for anything that needs to branch. `SameSite=Lax` still sends it on a
- * top-level navigation from an external link, which is the case that matters.
- * `Secure` is conditional for the same reason as the session cookie: `vite dev`
- * serves http, and a `Secure` cookie there is silently never stored.
- */
 export function setLocaleCookie(locale: Locale, url: URL): string {
   const secure = url.protocol === "https:" ? "; Secure" : "";
   return `${COOKIE_NAME}=${locale}; Path=/; HttpOnly; SameSite=Lax${secure}; Max-Age=${ONE_YEAR_SECONDS}`;

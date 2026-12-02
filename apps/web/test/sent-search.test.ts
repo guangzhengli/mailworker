@@ -12,17 +12,6 @@ import {
 import { createDb, D1Deliveries, D1Messages, schema } from "@web/workers/adapters";
 import { beforeEach, describe, expect, it } from "vitest";
 
-/**
- * Search on the sent list, which reaches across two tables.
- *
- * A delivery row holds no text worth searching — the subject and body live in
- * the R2 payload, and the only copy in the database is the archived outbound
- * `Message` written at dispatch. So the query matches the FTS index through
- * `deliveries.message_id`, and falls back to the envelope recipients for the
- * sends that have not dispatched yet and therefore have no copy at all. Both
- * halves need a real D1: the in-memory store has no index and no join.
- */
-
 const ctx: Caller = {
   accountId: AccountId.parse("alice"),
   projectId: ProjectId.DEFAULT,
@@ -125,9 +114,6 @@ describe("sent search", () => {
       "billing@corp.com",
       "human@vendor.example",
     );
-    // No archived copy, so the FTS half cannot see this one at all. If the
-    // recipients fallback regressed, a queued send would vanish from search
-    // while still sitting in the list unfiltered — the quietest way to lose it.
     const waiting = await undispatched("human@vendor.example");
 
     expect((await search("human@vendor.example")).sort()).toEqual([sent, waiting].sort());

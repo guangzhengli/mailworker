@@ -7,21 +7,6 @@ import { seal } from "@web/workers/http/session";
 import { type LiveEvent, waiterFor } from "@web/workers/waiter";
 import { beforeEach, describe, expect, it } from "vitest";
 
-/**
- * The dashboard's live connection.
- *
- * Run here, in workerd, against the real Durable Object, because everything
- * worth asserting about it is about two things happening at once: a socket that
- * is already open when mail arrives, and a socket that must stay silent because
- * the mail was for somebody else. A mock of the DO would decide both of those
- * for us.
- *
- * The refusals are tested as carefully as the delivery. A WebSocket handshake
- * has no error body a browser will show, so "it just does not connect" is the
- * entire user-visible symptom of every one of them — which makes the status code
- * the only thing that can be checked and the only thing a developer can act on.
- */
-
 const ADMIN_KEY = "test-bootstrap-key";
 const DOMAIN = "mail.example.com";
 const ORIGIN = "https://mailworker.test";
@@ -170,10 +155,6 @@ describe("who may open a live connection", () => {
   });
 
   it("refuses an upgrade from another origin", async () => {
-    // WebSockets are exempt from CORS: without this check, any page could open
-    // one here and read every arrival. SameSite=Lax keeps the cookie away from
-    // that request too, so this is the second lock — and the one that survives a
-    // change to the first.
     const response = await connect({ origin: "https://evil.example" });
     expect(response.status).toBe(403);
   });
@@ -196,9 +177,6 @@ describe("what it says", () => {
     const event = nextEvent(socket);
     await deliver(inbox.address, "It arrived");
 
-    // The id and the inbox, and deliberately not the message: the page answers
-    // "what does it look like now" by re-running its loader, so the event only
-    // has to say that it should.
     expect(await event).toMatchObject({ type: "message.received", inboxId: inbox.id });
     expect((await event).id).toMatch(/^[0-9A-HJKMNP-TV-Z]{26}$/);
     socket.close();

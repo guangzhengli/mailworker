@@ -7,22 +7,6 @@ import { seal } from "@web/workers/http/session";
 import { RouterContextProvider } from "react-router";
 import { describe, expect, it } from "vitest";
 
-/**
- * `page` — the wrapper every dashboard loader and action runs inside.
- *
- * Tested directly rather than through a rendered route, because the dashboard's
- * client build is deliberately not produced in this suite (see
- * `vitest.config.ts`). That costs nothing here: the two things worth pinning
- * down are both about what `page` does with a throw, and neither involves React.
- *
- * The second one is a regression guard with a specific history. React Router
- * catches a loader's rejection and renders the error boundary itself, so a
- * `try` further out — root middleware included — never sees the error and
- * cannot set the status. Every domain failure therefore surfaced as a 500 with
- * the right sentence under the wrong number: `invalid_ulid` and
- * `message_not_found` both looked like the server had fallen over.
- */
-
 const ADMIN_KEY = "test-bootstrap-key";
 
 async function contextFor(): Promise<RouterContextProvider> {
@@ -76,9 +60,6 @@ describe("page", () => {
   });
 
   it("passes a Response through untouched", async () => {
-    // Resource routes (the sandboxed message body, an attachment) return one,
-    // and `requireCaller`'s redirect is one. Wrapping either in an error status
-    // would break the page that works.
     const body = new Response("bytes", { status: 200, headers: { "X-Test": "1" } });
     const returned = await page(await contextFor(), await signedIn(), async () => body);
 

@@ -26,14 +26,6 @@ export const meta: Route.MetaFunction = ({ matches }) => [
   { title: translate(localeFromMatches(matches), "settings.pageTitle") },
 ];
 
-/**
- * The only page whose content is the reader rather than the account.
- *
- * The loader still goes through `page()` — not because there is anything secret
- * on it, but because the identity it displays has to be the one the server
- * believes in. A settings page that rendered a subject from client state would
- * be a settings page that keeps showing the old one after a session expires.
- */
 export async function loader({ context, request }: Route.LoaderArgs) {
   return await page(context, request, async ({ caller, services }) => {
     const admin = can(caller, "admin");
@@ -140,13 +132,6 @@ const THEMES: ReadonlyArray<{
   { value: "system", label: "settings.themeSystem", Icon: MonitorIcon },
 ];
 
-/**
- * The theme is a browser preference, not an account one, so this control is
- * client-only by nature — the server has no way to know what is in localStorage
- * and renders "System" selected until the provider's mount effect corrects it.
- * That one frame is the same trade `ThemeProvider` already documents, and the
- * page it happens on is already painted in the right colours by `ThemeScript`.
- */
 function ThemeChoice() {
   const { theme, setTheme } = useTheme();
   const { t } = useT();
@@ -168,14 +153,6 @@ function ThemeChoice() {
   );
 }
 
-/**
- * Submit buttons, not a client-side toggle.
- *
- * Each option posts its own locale to `/locale`, which sets the cookie and sends
- * the browser back here — so the next render is server-side in the new language
- * rather than a re-translation of what this page had already hydrated. It also
- * means the control works with JavaScript off, which the theme one cannot.
- */
 function LanguageChoice() {
   const { locale, action } = useLocaleSwitch();
   const { t } = useT();

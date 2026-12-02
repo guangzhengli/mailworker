@@ -1,12 +1,5 @@
 import { index, layout, type RouteConfig, route } from "@react-router/dev/routes";
 
-/**
- * Two halves: mail, which is what a person opens this for every day, and the
- * console, which is configuration and investigation.
- *
- * Declared rather than derived from the filesystem: the route table is the one
- * place to see the whole surface.
- */
 export default [
   /** Outside the shell, because the shell requires a `Caller` and these are how you get one. */
   route("login", "routes/login.tsx"),

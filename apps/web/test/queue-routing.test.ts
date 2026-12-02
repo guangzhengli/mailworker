@@ -9,12 +9,6 @@ import { queue } from "@web/workers/queue";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-/**
- * Queue messages have no authenticated request to name an environment. These
- * tests keep the two correlation rules at the protocol boundary, against the
- * same workerd and D1 bindings used by the deployed consumer.
- */
-
 const SECONDARY_ACCOUNT = "development";
 const SECONDARY_DOMAIN = "dev.mail.example.com";
 const OCCURRED_AT = "2026-07-01T12:00:00.000Z";

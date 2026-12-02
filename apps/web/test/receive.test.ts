@@ -11,21 +11,6 @@ import { createDb, schema } from "@web/workers/adapters";
 import entry from "@web/workers/entry";
 import { beforeEach, describe, expect, it } from "vitest";
 
-/**
- * The receive path, end to end, through the code that actually deploys.
- *
- * `SELF.fetch` runs the real router — the same middleware chain, the same error
- * translation — and `entry.email` is the same function Email Routing calls. The
- * only things constructed by hand are the two the internet supplies: the
- * envelope and the bytes.
- *
- * What this can prove that the fast suite cannot is everything that involves
- * two things happening at once, plus everything that involves a real database:
- * that a wait registered before a message arrives is woken by it, that the
- * dedupe is a unique constraint rather than a hope, and that a `Caller` built
- * from a bearer token reaches D1 with the right account on it.
- */
-
 const ADMIN_KEY = "test-bootstrap-key";
 const DOMAIN = "mail.example.com";
 
@@ -299,9 +284,6 @@ describe("the API surface", () => {
   });
 
   it("replays a fixture through the same path as real mail", async () => {
-    // `inject` is the other end of the testing loop. It has to go through the
-    // production parser and the production policies, or a reproduction on a
-    // laptop proves nothing about the deployment.
     const inbox = await createInbox();
     const response = await api(`/v1/ingest/raw?to=${encodeURIComponent(inbox.address)}`, {
       method: "POST",

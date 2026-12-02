@@ -3,17 +3,6 @@ import type { AgentIdentityDto, ApiKeyDto, WebhookDto } from "@mailworker/contra
 import { createDb, schema } from "@web/workers/adapters";
 import { beforeEach, describe, expect, it } from "vitest";
 
-/**
- * The control plane, end to end.
- *
- * The assertion that matters is not that keys can be created — it is that a
- * key minted through the API then *works as a credential* and is bounded by
- * the scopes it was given. That crosses three things a unit test cannot join
- * up: the hash written to D1, the prefix lookup, and the constant-time verify
- * in the auth middleware. If any one of them disagreed about encoding, this is
- * the only place it would show.
- */
-
 const ADMIN_KEY = "test-bootstrap-key";
 const DOMAIN = "mail.example.com";
 
@@ -111,10 +100,6 @@ describe("api keys", () => {
     const token = await mintKey(["inbox:read"]);
     const body = await (await api("/v1/keys", ADMIN_KEY)).text();
 
-    // The PREFIX is expected to be here — it is the public head, and being able
-    // to see which key is which is the reason it exists. The secret half must
-    // not be, and neither must the hash: asserting both is what stops a future
-    // `select *` from quietly putting one on the wire.
     expect(body).toContain("mw_live_");
     expect(body).not.toContain(token);
     expect(body).not.toContain("hash");

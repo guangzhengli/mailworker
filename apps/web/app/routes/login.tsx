@@ -46,11 +46,6 @@ export async function action({ context, request }: Route.ActionArgs) {
     return { error: "login.emptyKey" as const };
   }
 
-  /**
-   * The key is verified before it is sealed, so a typo fails here — at the
-   * form, with the field still on screen — rather than on the next page load
-   * with a cookie that will never work.
-   */
   try {
     await callerForToken(container, env, token, now);
   } catch {
@@ -66,12 +61,6 @@ export async function action({ context, request }: Route.ActionArgs) {
   return redirect(safeNext(request), { headers: { "Set-Cookie": setCookie(sealed, url) } });
 }
 
-/**
- * `?next=` is attacker-controllable, so only a same-origin path is honoured and
- * everything else collapses to `/`. Parsing it against the request URL and then
- * comparing origins is the check that survives the encodings — `//evil.com` and
- * `https:/evil.com` both look relative to a string test and are not.
- */
 function safeNext(request: Request): string {
   const raw = new URL(request.url).searchParams.get("next");
   if (raw === null) return "/";
