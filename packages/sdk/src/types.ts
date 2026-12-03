@@ -1,4 +1,4 @@
-export type EnvironmentMode = "live" | "sandbox" | "test";
+export type EnvironmentMode = "live" | "test";
 export type Scope =
   | "inbox:read"
   | "inbox:write"
@@ -44,7 +44,11 @@ export interface AgentIdentity {
 export interface Capabilities {
   readonly apiVersion: "v1";
   readonly serverTime: string;
-  readonly environment: { readonly id: string; readonly mode: EnvironmentMode };
+  readonly environment: {
+    readonly id: string;
+    readonly mode: EnvironmentMode;
+    readonly testRecipients: readonly string[];
+  };
   readonly principal: {
     readonly subject: string;
     readonly identityId: string | null;
@@ -59,7 +63,7 @@ export interface Capabilities {
   readonly features: {
     readonly receiving: boolean;
     readonly sending: boolean;
-    readonly sandboxLoopback: boolean;
+    readonly loopback: boolean;
     readonly approvals: true;
     readonly longPolling: true;
     readonly deliveryTimeline: true;
@@ -148,7 +152,7 @@ export interface MessageBase {
   readonly messageId: string;
   readonly threadId: string;
   readonly direction: "inbound" | "outbound";
-  readonly origin: "email" | "injected" | "sandbox" | "outbound";
+  readonly origin: "email" | "injected" | "loopback" | "outbound";
   /** Always untrusted for inbound content, even when authentication passes. */
   readonly contentTrust: "untrusted" | "authored";
   readonly fromHeader: string;
@@ -395,6 +399,7 @@ export interface Environment {
   readonly env: string;
   readonly name: string;
   readonly mode: EnvironmentMode;
+  readonly testRecipients: readonly string[];
   readonly createdAt: string;
 }
 
@@ -403,6 +408,11 @@ export interface CreateEnvironmentInput {
   readonly name?: string;
   readonly mode: EnvironmentMode;
   readonly domain?: string;
+  readonly testRecipients?: readonly string[];
+}
+
+export interface UpdateEnvironmentInput {
+  readonly testRecipients?: readonly string[];
 }
 
 export interface CreateIdentityInput {

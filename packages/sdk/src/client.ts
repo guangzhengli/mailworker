@@ -40,6 +40,7 @@ import type {
   SendInput,
   SendResult,
   Suppression,
+  UpdateEnvironmentInput,
   UpdateInboxInput,
   UpdateMessageInput,
   UpdateMessagesResult,
@@ -508,6 +509,19 @@ export class MailworkerClient {
   ): Promise<Environment> {
     validateInput(schemas.createEnvironment, input);
     return await this.#request("POST", "/v1/environments", {
+      ...options,
+      json: input,
+      schema: schemas.environment,
+    });
+  }
+
+  async updateEnvironment(
+    id: string,
+    input: UpdateEnvironmentInput,
+    options: RequestOptions = {},
+  ): Promise<Environment> {
+    validateInput(schemas.updateEnvironment, input);
+    return await this.#request("PATCH", `/v1/environments/${encodeURIComponent(id)}`, {
       ...options,
       json: input,
       schema: schemas.environment,
