@@ -117,6 +117,7 @@ async function resolveAccount(container: Container, accountId: AccountId): Promi
     env: "production",
     name: "production",
     mode: "live",
+    testRecipients: [],
     createdAt: new Date(0),
   };
 }

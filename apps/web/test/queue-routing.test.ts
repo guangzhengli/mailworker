@@ -27,7 +27,7 @@ beforeEach(async () => {
     projectId: "default",
     env: "development",
     name: "development",
-    mode: "sandbox",
+    mode: "test",
     createdAt: OCCURRED_AT,
   });
 });

@@ -29,8 +29,16 @@ export class D1Accounts implements AccountRepository {
       env: account.env,
       name: account.name,
       mode: account.mode,
+      testRecipients: [...account.testRecipients],
       createdAt: toIsoText(account.createdAt),
     });
+  }
+
+  async update(account: Account): Promise<void> {
+    await this.db
+      .update(accounts)
+      .set({ name: account.name, testRecipients: [...account.testRecipients] })
+      .where(eq(accounts.id, account.id));
   }
 }
 
@@ -41,6 +49,7 @@ function toAccount(row: AccountRow): Account {
     env: row.env,
     name: row.name,
     mode: row.mode as Account["mode"],
+    testRecipients: row.testRecipients,
     createdAt: toDate(row.createdAt),
   };
 }

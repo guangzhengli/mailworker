@@ -159,8 +159,8 @@ export async function loader({ context, request }: Route.LoaderArgs) {
           readiness.activeKeys === 0),
       health: {
         domain: domainHealth,
-        sendingConfigured: caller.mode === "sandbox" || env.SEND_EMAIL !== undefined,
-        sendingRequired: caller.mode !== "sandbox",
+        sendingConfigured: caller.mode === "test" || env.SEND_EMAIL !== undefined,
+        sendingRequired: caller.mode !== "test",
         dispatchConfigured: env.DISPATCH_QUEUE !== undefined,
         webhookConfigured: env.WEBHOOK_QUEUE !== undefined,
       },

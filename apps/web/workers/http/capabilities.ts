@@ -12,17 +12,23 @@ import { Hono } from "hono";
 
 export const capabilities = new Hono<HttpEnv>().get("/", async (c) => {
   const caller = c.var.caller;
-  const [identity, domains] = await Promise.all([
+  const [identity, domains, account] = await Promise.all([
     caller.identityId === null
       ? Promise.resolve(null)
       : c.var.container.identities.findById(caller, caller.identityId),
     c.var.container.domains.list(caller),
+    c.var.container.accounts.findById(caller.accountId),
   ]);
+  const loopback = caller.mode === "test";
 
   const body: CapabilitiesDto = {
     apiVersion: "v1",
     serverTime: new Date().toISOString(),
-    environment: { id: caller.accountId, mode: caller.mode },
+    environment: {
+      id: caller.accountId,
+      mode: caller.mode,
+      testRecipients: [...(account?.testRecipients ?? [])],
+    },
     principal: {
       subject: caller.subject,
       identityId: caller.identityId,
@@ -36,8 +42,8 @@ export const capabilities = new Hono<HttpEnv>().get("/", async (c) => {
     })),
     features: {
       receiving: domains.length > 0,
-      sending: caller.mode === "sandbox" || c.env.SEND_EMAIL !== undefined,
-      sandboxLoopback: caller.mode === "sandbox",
+      sending: loopback || c.env.SEND_EMAIL !== undefined,
+      loopback,
       approvals: true,
       longPolling: true,
       deliveryTimeline: true,

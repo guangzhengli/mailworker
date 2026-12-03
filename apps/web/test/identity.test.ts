@@ -1,6 +1,12 @@
 import { env, SELF } from "cloudflare:test";
-import type { AgentIdentityDto, ApiKeyDto, WebhookDto } from "@mailworker/contract";
+import type {
+  AgentIdentityDto,
+  ApiKeyDto,
+  EnvironmentDto,
+  WebhookDto,
+} from "@mailworker/contract";
 import { createDb, schema } from "@web/workers/adapters";
+import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 
 const ADMIN_KEY = "test-bootstrap-key";
@@ -110,6 +116,34 @@ describe("api keys", () => {
     // Same answer as a wrong secret. Distinguishing the two would turn the
     // prefix into an oracle for which keys exist.
     expect(response.status).toBe(401);
+  });
+});
+
+describe("environments", () => {
+  it("creates a test environment and edits the addresses it really sends to", async () => {
+    await db.delete(schema.accounts).where(eq(schema.accounts.id, "default-staging"));
+    const created = await api("/v1/environments", ADMIN_KEY, {
+      method: "POST",
+      body: JSON.stringify({ env: "staging", mode: "test", testRecipients: ["me@corp.com"] }),
+    });
+    expect(created.status).toBe(201);
+    const environment = (await created.json()) as EnvironmentDto;
+    expect(environment).toMatchObject({ mode: "test", testRecipients: ["me@corp.com"] });
+
+    const patched = await api(`/v1/environments/${environment.id}`, ADMIN_KEY, {
+      method: "PATCH",
+      body: JSON.stringify({ testRecipients: ["*@Team.example"] }),
+    });
+    expect(patched.status).toBe(200);
+    expect(((await patched.json()) as EnvironmentDto).testRecipients).toEqual([
+      "*@team.example",
+    ]);
+
+    const refused = await api("/v1/environments", ADMIN_KEY, {
+      method: "POST",
+      body: JSON.stringify({ env: "old", mode: "sandbox" }),
+    });
+    expect(refused.status).toBe(400);
   });
 });
 

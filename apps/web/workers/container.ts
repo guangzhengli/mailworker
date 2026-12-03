@@ -28,10 +28,10 @@ import {
   DohResolver,
   LateBoundLoopback,
   LoggingEventBus,
+  LoopbackTransport,
   ModeAwareTransport,
   QueueDispatch,
   R2Blobs,
-  SandboxTransport,
   SigningWebhookSender,
   SystemClock,
   UlidGenerator,
@@ -112,7 +112,7 @@ export function createContainer(env: Env): Container {
       sendEmail === undefined
         ? new UnconfiguredTransport()
         : new CloudflareTransport(sendEmail),
-      new SandboxTransport(),
+      new LoopbackTransport(),
     ),
     dispatchQueue:
       dispatch === undefined ? new UnavailableDispatchQueue() : new QueueDispatch(dispatch),
@@ -124,7 +124,7 @@ export function createContainer(env: Env): Container {
       recipient: message.recipient,
       envelopeFrom: message.envelopeFrom,
       raw: message.raw,
-      origin: "sandbox",
+      origin: "loopback",
     });
   });
 

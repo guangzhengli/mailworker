@@ -21,6 +21,12 @@ export { D1Notes } from "@web/workers/adapters/d1-notes";
 export { D1Suppressions } from "@web/workers/adapters/d1-suppressions";
 export { D1Webhooks } from "@web/workers/adapters/d1-webhooks";
 export { DohResolver } from "@web/workers/adapters/dns";
+export {
+  LateBoundLoopback,
+  LoopbackTransport,
+  ModeAwareTransport,
+  NoLoopback,
+} from "@web/workers/adapters/loopback";
 export type { QueuedDispatch, QueuedEvent } from "@web/workers/adapters/queues";
 export {
   LoggingEventBus,
@@ -29,12 +35,6 @@ export {
   UnavailableDispatchQueue,
 } from "@web/workers/adapters/queues";
 export { R2Blobs } from "@web/workers/adapters/r2-blobs";
-export {
-  LateBoundLoopback,
-  ModeAwareTransport,
-  NoLoopback,
-  SandboxTransport,
-} from "@web/workers/adapters/sandbox";
 export * as schema from "@web/workers/adapters/schema";
 export {
   SystemClock,

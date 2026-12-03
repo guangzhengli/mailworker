@@ -7,9 +7,10 @@ import {
   toApiKeyDto,
   toEnvironmentDto,
   toWebhookDto,
+  updateEnvironmentBody,
 } from "@mailworker/contract";
 import type { DomainEventType } from "@mailworker/core";
-import { Ulid } from "@mailworker/core";
+import { AccountId, Ulid } from "@mailworker/core";
 import type { HttpEnv } from "@web/workers/http/env";
 import { compact, invalid } from "@web/workers/http/errors";
 import { Hono } from "hono";
@@ -25,6 +26,18 @@ export const environments = new Hono<HttpEnv>()
       compact(parsed.data),
     );
     return c.json(toEnvironmentDto(account), 201);
+  })
+
+  .patch("/:id", async (c) => {
+    const parsed = updateEnvironmentBody.safeParse(await c.req.json().catch(() => ({})));
+    if (!parsed.success) return invalid(c, parsed.error);
+
+    const account = await c.var.services.identity.updateEnvironment(
+      c.var.caller,
+      AccountId.parse(c.req.param("id")),
+      compact(parsed.data),
+    );
+    return c.json(toEnvironmentDto(account));
   })
 
   .get("/", async (c) => {

@@ -24,8 +24,12 @@ export const accounts = sqliteTable(
     /** Slug shown in the environment switcher: `production`, `development`, … */
     env: text("env").notNull(),
     name: text("name").notNull(),
-    /** live | sandbox | test — decides whether sends reach the outside world. */
+    /** live | test — a test environment only sends to its test recipients. */
     mode: text("mode").notNull().default("live"),
+    testRecipients: text("test_recipients", { mode: "json" })
+      .$type<string[]>()
+      .notNull()
+      .default(sql`'[]'`),
     createdAt: timestamp("created_at").notNull(),
   },
   (t) => [uniqueIndex("uq_accounts_project_env").on(t.projectId, t.env)],
@@ -91,7 +95,7 @@ export const messages = sqliteTable(
     threadId: text("thread_id").notNull(),
     /** inbound | outbound. Immutable once written. */
     direction: text("direction").notNull(),
-    /** email | injected | sandbox | outbound */
+    /** email | injected | loopback | outbound */
     origin: text("origin").notNull().default("email"),
 
     fromHeader: text("from_header").notNull(),

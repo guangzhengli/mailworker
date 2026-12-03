@@ -57,7 +57,7 @@ describe("GET /v1/capabilities", () => {
     expect(response.status).toBe(200);
     const body = capabilitiesDto.parse(await response.json()) as CapabilitiesDto;
 
-    expect(body.environment).toEqual({ id: "default", mode: "live" });
+    expect(body.environment).toEqual({ id: "default", mode: "live", testRecipients: [] });
     expect(body.principal.identity).toMatchObject({
       id: identity.id,
       name: "reader",

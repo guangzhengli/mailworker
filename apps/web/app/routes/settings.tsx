@@ -50,7 +50,7 @@ export async function action({ context, request }: Route.ActionArgs) {
     const form = await request.formData();
     const environment = await services.identity.createEnvironment(caller, {
       env: String(form.get("env") ?? ""),
-      mode: String(form.get("mode") ?? "sandbox") as AccountMode,
+      mode: String(form.get("mode") ?? "test") as AccountMode,
     });
     return { created: environment.name };
   });
@@ -182,7 +182,6 @@ const MODES: ReadonlyArray<{
   short: Extract<MessageKey, `settings.mode${string}Short`>;
 }> = [
   { value: "live", label: "settings.modeLive", short: "settings.modeLiveShort" },
-  { value: "sandbox", label: "settings.modeSandbox", short: "settings.modeSandboxShort" },
   { value: "test", label: "settings.modeTest", short: "settings.modeTestShort" },
 ];
 
@@ -217,7 +216,7 @@ export default function Settings({ loaderData, actionData }: Route.ComponentProp
                   tone={
                     environment.mode === "live"
                       ? "success"
-                      : environment.mode === "sandbox"
+                      : environment.mode === "test"
                         ? "info"
                         : "warning"
                   }
@@ -242,7 +241,7 @@ export default function Settings({ loaderData, actionData }: Route.ComponentProp
                   <Label htmlFor="mode">{t("settings.envModeLabel")}</Label>
                   <Select
                     name="mode"
-                    defaultValue="sandbox"
+                    defaultValue="test"
                     items={Object.fromEntries(MODES.map((mode) => [mode.value, t(mode.short)]))}
                   >
                     <SelectTrigger id="mode" className="w-36">
