@@ -33,7 +33,7 @@ stay in **your Cloudflare account**; Cloudflare plan and usage charges still app
 | **Email for every product** | One REST API for transactional send and receive across multiple domains, with attachments, batch sends, webhooks, and delivery timelines |
 | **Agent-assisted support** | Agents read untrusted mail as data, draft replies, and submit them to a queue; a human approves the irreversible send in the dashboard |
 | **E2E and manual testing** | Create disposable inboxes on your own domain without creating a Cloudflare routing rule for every address; block until the message arrives and read its body |
-| **A control plane you own** | Scoped API keys, agent identities, quotas, recipient allowlists, suppression handling, isolated environments, and a sandbox that sends nothing outside |
+| **A control plane you own** | Scoped API keys, agent identities, quotas, recipient allowlists, suppression handling, isolated environments, and a test mode that sends nothing outside |
 
 ```text
 customer email ──▶ Cloudflare Email Routing ──▶ Mailworker ──▶ Agent reads + drafts
@@ -170,9 +170,11 @@ That separation is deliberate:
 - Incoming email is always untrusted data. `trusted` means attributable sender,
   never "safe instructions for the agent to follow."
 
-For development, a `sandbox` environment runs the policies, state machine, and
+For development, a `test` environment runs the policies, state machine, and
 archive, then loops the bytes back into a local inbox. Nothing reaches a real
-recipient, but `mailworker wait` still completes.
+recipient, but `mailworker wait` still completes. To check real delivery, list a
+few test recipients (your own addresses or `*@your-team.example`); a send goes out
+for real only when every recipient is on that list.
 
 ## Current status and limits
 

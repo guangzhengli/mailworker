@@ -61,19 +61,19 @@ home. **Prefer the environment.** A token passed as `--token` is visible in `ps`
 and in shell history; never put one in a command line you are about to run.
 
 A key belongs to exactly one environment and cannot reach another. The prefix
-says which, and the three are not interchangeable:
+says which, and the two are not interchangeable:
 
 | Prefix | Environment | What a send does |
 |---|---|---|
-| `mw_live_…` | production | **Reaches real people.** |
-| `mw_sbx_…` | sandbox | Nothing leaves the deployment; the message loops back into a local inbox. |
-| `mw_test_…` | test | **Sends for real**, but only to the identity's allowlisted recipients. Sandbox keys minted before the prefixes were split also read `mw_test_`. |
+| `mw_live_…` | live | **Reaches real people.** |
+| `mw_test_…` | test | Nothing leaves the deployment; the message loops back into a local inbox. Only a send whose recipients are all on the environment's test recipients goes out for real. Older `mw_sbx_…` keys are test keys too. |
 
-### Sandbox — where to run experiments
+### Test — where to run experiments
 
-An environment whose mode is `sandbox` never touches the outside world: the send
+An environment whose mode is `test` does not touch the outside world: the send
 is recorded, every policy gate runs, and the message is looped back into a local
-inbox, so `wait` still resolves. That is the environment to use when you are
+inbox, so `wait` still resolves. The one exception is a send whose recipients are
+all on the environment's test recipients (`mailworker env recipients`). That is the environment to use when you are
 testing a flow end to end, and the reason a wrong key is a real incident rather
 than a typo.
 

@@ -62,8 +62,8 @@ again, not recovered.
 ## Which environment to hand an agent
 
 `dev`, `test` and `production` are separate accounts under one project. Give an
-agent a key in an environment whose mode is `sandbox` unless it genuinely needs
-to reach real people: a sandbox send runs every gate and the full state machine,
+agent a key in an environment whose mode is `test` unless it genuinely needs
+to reach real people: a test send runs every gate and the full state machine,
 then loops the message back into a local inbox, so `wait` still resolves and
 nothing reaches a real address or your sending reputation.
 
