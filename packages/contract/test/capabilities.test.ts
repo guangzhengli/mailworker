@@ -6,9 +6,9 @@ describe("capabilities contract", () => {
     const value = capabilitiesDto.parse({
       apiVersion: "v1",
       serverTime: "2026-08-12T00:00:00.000Z",
-      environment: { id: "default", mode: "sandbox" },
+      environment: { id: "default", mode: "test", testRecipients: [] },
       principal: {
-        subject: "key:mw_sbx_abc123",
+        subject: "key:mw_test_abc123",
         identityId: null,
         identity: null,
         scopes: ["message:read"],
@@ -19,7 +19,7 @@ describe("capabilities contract", () => {
       features: {
         receiving: true,
         sending: true,
-        sandboxLoopback: true,
+        loopback: true,
         approvals: true,
         longPolling: true,
         deliveryTimeline: true,

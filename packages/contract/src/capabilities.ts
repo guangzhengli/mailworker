@@ -7,7 +7,8 @@ export const capabilitiesDto = z.object({
   serverTime: z.iso.datetime(),
   environment: z.object({
     id: z.string(),
-    mode: z.enum(["live", "sandbox", "test"]),
+    mode: z.enum(["live", "test"]),
+    testRecipients: z.array(z.string()).default([]),
   }),
   principal: z.object({
     subject: z.string(),
@@ -25,7 +26,8 @@ export const capabilitiesDto = z.object({
   features: z.object({
     receiving: z.boolean(),
     sending: z.boolean(),
-    sandboxLoopback: z.boolean(),
+    /** Sends stay inside this deployment unless every recipient is a test recipient. */
+    loopback: z.boolean(),
     approvals: z.literal(true),
     longPolling: z.literal(true),
     deliveryTimeline: z.literal(true),

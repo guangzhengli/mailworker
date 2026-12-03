@@ -5,9 +5,15 @@ import { z } from "zod";
 export const createEnvironmentBody = z.strictObject({
   env: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,31}$/, "lowercase alphanumeric with - or _"),
   name: z.string().optional(),
-  mode: z.enum(["live", "sandbox", "test"]),
+  mode: z.enum(["live", "test"]),
   /** The hostname it receives on. One environment per hostname. */
   domain: z.string().optional(),
+  /** Test only: addresses or `*@domain` patterns that really receive mail. */
+  testRecipients: z.array(z.string()).optional(),
+});
+
+export const updateEnvironmentBody = z.strictObject({
+  testRecipients: z.array(z.string()).optional(),
 });
 
 export const environmentDto = z.object({
@@ -15,11 +21,13 @@ export const environmentDto = z.object({
   projectId: z.string(),
   env: z.string(),
   name: z.string(),
-  mode: z.enum(["live", "sandbox", "test"]),
+  mode: z.enum(["live", "test"]),
+  testRecipients: z.array(z.string()),
   createdAt: z.string(),
 });
 
 export type CreateEnvironmentBody = z.infer<typeof createEnvironmentBody>;
+export type UpdateEnvironmentBody = z.infer<typeof updateEnvironmentBody>;
 export type EnvironmentDto = z.infer<typeof environmentDto>;
 
 export function toEnvironmentDto(account: Account): EnvironmentDto {
@@ -29,6 +37,7 @@ export function toEnvironmentDto(account: Account): EnvironmentDto {
     env: account.env,
     name: account.name,
     mode: account.mode,
+    testRecipients: [...account.testRecipients],
     createdAt: toIso(account.createdAt),
   };
 }

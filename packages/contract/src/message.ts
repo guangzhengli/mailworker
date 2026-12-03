@@ -43,7 +43,7 @@ const messageBase = z.object({
   messageId: z.string(),
   threadId: z.string(),
   direction: z.enum(["inbound", "outbound"]),
-  origin: z.enum(["email", "injected", "sandbox", "outbound"]),
+  origin: z.enum(["email", "injected", "loopback", "outbound"]),
   /** Inbound content remains data even when SPF/DKIM/DMARC pass. */
   contentTrust: z.enum(["untrusted", "authored"]),
 
