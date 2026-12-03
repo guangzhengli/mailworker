@@ -71,13 +71,13 @@ describe("configuration", () => {
     configFiles(null, {
       url: "https://home.test",
       token: "home-token",
-      environment: "sandbox",
+      environment: "development",
     });
 
     expect(resolveConfig({}, {})).toEqual({
       url: "https://home.test",
       token: "home-token",
-      environment: "sandbox",
+      environment: "development",
     });
   });
 

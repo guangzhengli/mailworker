@@ -16,12 +16,12 @@ EXIT CODES  (branch on these, do not parse messages)
 ENVIRONMENT
   Your key belongs to exactly one environment and cannot reach another.
   The prefix on your key says which, and they are not interchangeable:
-    mw_live_…  production. Reaches real people.
-    mw_sbx_…   sandbox. Nothing leaves the deployment — the send is recorded,
+    mw_live_…  live. Reaches real people.
+    mw_test_…  test. Nothing leaves the deployment — the send is recorded,
                every gate runs, and the message is delivered back into a local
-               inbox, so \`wait\` still finds it.
-    mw_test_…  test. Sends FOR REAL, but only to addresses on the identity's
-               recipient allowlist. Older sandbox keys also carry this prefix.
+               inbox, so \`wait\` still finds it. Only a send whose recipients
+               are all on the environment's test recipients goes out for real.
+               Older mw_sbx_ keys are test keys too.
 
   mailworker capabilities [--json]
       Start here. Shows this key's environment, identity, scopes, allowed
@@ -29,6 +29,9 @@ ENVIRONMENT
       keys. \`env ls\` and \`doctor\` are administrative operations.
 
   mailworker env ls
+  mailworker env recipients <id> [patterns...]
+      Admin. Sets the addresses or *@domain patterns a test environment
+      really sends to. With none, every send stays inside.
 
 RECEIVING
   mailworker inbox create [--prefix p] [--ttl 10m] [--persistent] [--domain d]
