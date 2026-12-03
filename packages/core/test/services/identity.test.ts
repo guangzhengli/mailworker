@@ -130,28 +130,22 @@ describe("revokeKey", () => {
 describe("key prefixes", () => {
   it("gives each mode its own prefix", () => {
     expect(Account.keyPrefix("live")).toBe("mw_live");
-    expect(Account.keyPrefix("sandbox")).toBe("mw_sbx");
     expect(Account.keyPrefix("test")).toBe("mw_test");
   });
 
-  it("mints a sandbox key that says sandbox", async () => {
+  it("mints a test key that says test", async () => {
     const minted = await h.services.identity.createKey(
-      { ...h.ctx, mode: "sandbox" },
+      { ...h.ctx, mode: "test" },
       { name: "experiments", scopes: ["message:send"] },
     );
 
-    expect(minted.token.startsWith("mw_sbx_")).toBe(true);
-    // Still a token the real parser accepts — a prefix nobody can authenticate
-    // with would be a worse bug than the one being fixed.
+    expect(minted.token.startsWith("mw_test_")).toBe(true);
     expect(ApiKeyToken.split(minted.token)?.prefix).toBe(minted.key.prefix);
   });
 
-  it("still accepts a sandbox key minted under the old shared prefix", () => {
-    // Authentication resolves a key by the prefix stored on its row, so keys
-    // that predate the split are ordinary valid credentials. Dropping `test`
-    // from the pattern would have locked their owners out.
-    const legacy = `mw_test_aaaaaa_${"0".repeat(48)}`;
-    expect(ApiKeyToken.split(legacy)?.prefix).toBe("mw_test_aaaaaa");
+  it("still accepts a key minted for the old sandbox mode", () => {
+    const legacy = `mw_sbx_aaaaaa_${"0".repeat(48)}`;
+    expect(ApiKeyToken.split(legacy)?.prefix).toBe("mw_sbx_aaaaaa");
   });
 
   it("rejects a prefix that names no mode", () => {

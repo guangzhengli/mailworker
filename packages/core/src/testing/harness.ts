@@ -50,7 +50,7 @@ export interface Harness {
   readonly transport: MemoryTransport;
   readonly dispatchQueue: MemoryDispatchQueue;
   readonly accounts: InMemoryAccounts;
-  /** Records what a sandbox environment looped back; see `RecordingLoopback`. */
+  /** Records what a test environment looped back; see `RecordingLoopback`. */
   readonly loopback: RecordingLoopback;
   readonly dns: StaticDns;
   readonly webhooks: InMemoryWebhooks;

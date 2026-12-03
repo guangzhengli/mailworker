@@ -50,6 +50,8 @@ export interface DispatchRequest {
   /** Extra headers. Cloudflare caps these at 16 KiB combined. */
   readonly headers: Readonly<Record<string, string>>;
   readonly attachments: readonly OutboundAttachment[];
+  /** A test send that stays inside this deployment instead of reaching the provider. */
+  readonly simulated: boolean;
 }
 
 export interface OutboundAttachment {

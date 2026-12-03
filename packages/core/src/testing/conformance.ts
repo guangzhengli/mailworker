@@ -52,7 +52,7 @@ const ALICE: Caller = {
 const BOB: Caller = {
   accountId: AccountId.parse("bob"),
   projectId: ProjectId.DEFAULT,
-  mode: "sandbox",
+  mode: "test",
   identityId: null,
   scopes: ["admin"],
   subject: "test:bob",

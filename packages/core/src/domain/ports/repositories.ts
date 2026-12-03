@@ -29,6 +29,7 @@ export interface AccountRepository {
   findById(id: AccountId): Promise<Account | null>;
   listByProject(projectId: ProjectId): Promise<Account[]>;
   insert(account: Account): Promise<void>;
+  update(account: Account): Promise<void>;
 }
 
 export interface InboxRepository {

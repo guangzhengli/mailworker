@@ -1,3 +1,4 @@
+import { AddressPattern, type EmailAddress } from "@core/domain/email-address";
 import { invalidArgument } from "@core/domain/errors";
 import type { AccountId } from "@core/domain/identity/account-id";
 
@@ -16,24 +17,12 @@ export const ProjectId = {
   },
 } as const;
 
-/**
- * What happens when this environment sends.
- *
- * - `live` — the transport is real.
- * - `sandbox` — nothing leaves the building; sends are recorded and looped back
- *   into local inboxes so `wait` still resolves.
- * - `test` — the transport is real but the identity's recipient allowlist stops
- *   being optional.
- */
-export type AccountMode = "live" | "sandbox" | "test";
+export type AccountMode = "live" | "test";
 
-/**
- * The public head of an API key token, one per mode. `mw_test` remains valid on
- * keys minted for a sandbox environment before the prefixes were split.
- */
-export type KeyPrefix = "mw_live" | "mw_sbx" | "mw_test";
+/** The public head of an API key token. `mw_sbx` remains on keys minted before test and sandbox merged. */
+export type KeyPrefix = "mw_live" | "mw_test";
 
-export const ACCOUNT_MODES: readonly AccountMode[] = ["live", "sandbox", "test"];
+export const ACCOUNT_MODES: readonly AccountMode[] = ["live", "test"];
 
 export function isAccountMode(value: string): value is AccountMode {
   return (ACCOUNT_MODES as readonly string[]).includes(value);
@@ -46,6 +35,8 @@ export interface Account {
   readonly env: string;
   readonly name: string;
   readonly mode: AccountMode;
+  /** In a test environment, the only recipients mail really goes out to. */
+  readonly testRecipients: readonly string[];
   readonly createdAt: Date;
 }
 
@@ -55,6 +46,7 @@ export interface CreateAccountInput {
   readonly env: string;
   readonly name: string;
   readonly mode: AccountMode;
+  readonly testRecipients?: readonly string[];
   readonly now: Date;
 }
 
@@ -74,20 +66,38 @@ export const Account = {
       env: input.env,
       name: input.name.trim(),
       mode: input.mode,
+      testRecipients: Account.parseTestRecipients(input.testRecipients ?? []),
       createdAt: input.now,
     };
   },
 
-  sendsForReal(mode: AccountMode): boolean {
-    return mode !== "sandbox";
+  parseTestRecipients(patterns: readonly string[]): string[] {
+    const cleaned = [
+      ...new Set(patterns.map((pattern) => pattern.trim().toLowerCase())),
+    ].filter((pattern) => pattern !== "");
+    for (const pattern of cleaned) {
+      if (!/^[^@\s]+@[^@\s]+$/.test(pattern)) {
+        throw invalidArgument(`Not an address or *@domain pattern: ${pattern}`, { pattern });
+      }
+    }
+    return cleaned;
   },
 
-  requiresAllowlist(mode: AccountMode): boolean {
-    return mode === "test";
+  /** A test environment only sends for real when every recipient is on its list. */
+  sendsForReal(
+    account: Pick<Account, "mode" | "testRecipients">,
+    recipients: readonly EmailAddress[],
+  ): boolean {
+    if (account.mode === "live") return true;
+    return (
+      recipients.length > 0 &&
+      recipients.every((recipient) =>
+        AddressPattern.matchesAny(account.testRecipients, recipient),
+      )
+    );
   },
 
   keyPrefix(mode: AccountMode): KeyPrefix {
-    if (mode === "live") return "mw_live";
-    return mode === "sandbox" ? "mw_sbx" : "mw_test";
+    return mode === "live" ? "mw_live" : "mw_test";
   },
 } as const;

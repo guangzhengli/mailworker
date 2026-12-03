@@ -46,7 +46,7 @@ export interface IngestInboundEmailInput {
   readonly envelopeFrom: string;
   readonly raw: Uint8Array;
   /** Adapter-attested origin; caller payload cannot override this over HTTP. */
-  readonly origin?: "email" | "injected" | "sandbox";
+  readonly origin?: "email" | "injected" | "loopback";
 }
 
 export type IngestResult =

@@ -14,6 +14,7 @@ import type {
   ThreadId,
 } from "@core/domain";
 import {
+  Account,
   Attachment,
   BlobKeys,
   Caller,
@@ -35,6 +36,7 @@ import {
   WebhookSubscription,
 } from "@core/domain";
 import type {
+  AccountRepository,
   BlobStore,
   Clock,
   DeliveryEvent,
@@ -64,6 +66,7 @@ export interface DeliveryDeps {
   readonly messages: MessageRepository;
   readonly deliveries: DeliveryRepository;
   readonly identities: IdentityRepository;
+  readonly accounts: AccountRepository;
   readonly domains: DomainRepository;
   readonly webhooks: WebhookRepository;
   readonly suppressions: SuppressionList;
@@ -715,6 +718,12 @@ export function createDeliveryService(deps: DeliveryDeps) {
         contentId: spec.contentId,
       }));
 
+      const account = await deps.accounts.findById(ctx.accountId);
+      const simulated =
+        ctx.mode !== "live" &&
+        (account === null ||
+          !Account.sendsForReal(account, [...payload.to, ...payload.cc, ...payload.bcc]));
+
       const result = repairingArchive
         ? {
             ok: true as const,
@@ -738,6 +747,7 @@ export function createDeliveryService(deps: DeliveryDeps) {
             references: payload.references,
             headers: payload.headers,
             attachments,
+            simulated,
           });
 
       if (!result.ok) {
@@ -914,27 +924,7 @@ export function createDeliveryService(deps: DeliveryDeps) {
       dispatched = Delivery.attachSentCopy(dispatched, sentCopy.id, now);
       await deps.deliveries.attachMessageId(ctx, dispatched.id, sentCopy.id, now);
 
-      /**
-       * A sandbox environment gets the whole shape of a real send without one
-       * leaving: the same bytes we just archived are fed back through the
-       * inbound path, so a development send is resolvable by `wait`, and a
-       * `delivered` event is synthesized so the timeline reads the same as
-       * production instead of looking stuck at `dispatched`.
-       *
-       * There is no provider to hear from later, so this is the only chance to
-       * write that event.
-       */
-      if (ctx.mode === "sandbox") {
-        /**
-         * The looped-back copy carries its own Message-ID.
-         *
-         * Not cosmetic: `messages` is unique on `(account_id, rfc_message_id)`,
-         * and the sent copy above already claimed the original. Reusing it would
-         * make every loopback dedupe away as a duplicate of our own archive —
-         * which is exactly the case sandbox exists for, an environment mailing
-         * its own test inbox. Threading is unaffected; it keys off In-Reply-To
-         * and References, which are copied verbatim.
-         */
+      if (simulated) {
         const loopbackId = RfcMessageId.parse(
           `${payload.messageId.split("@")[0]}.loopback@${EmailAddress.domain(payload.from)}`,
         );
@@ -950,7 +940,7 @@ export function createDeliveryService(deps: DeliveryDeps) {
           inReplyTo: payload.inReplyTo,
           references: payload.references,
           date: now,
-          headers: { ...payload.headers, "X-Mailworker-Sandbox": payload.messageId },
+          headers: { ...payload.headers, "X-Mailworker-Loopback": payload.messageId },
           attachments,
         });
 
@@ -974,7 +964,7 @@ export function createDeliveryService(deps: DeliveryDeps) {
           terminal: true,
           smtpCode: null,
           smtpEnhancedCode: null,
-          smtpResponse: "Delivered in sandbox — nothing left this deployment.",
+          smtpResponse: "Delivered inside the test environment — nothing left this deployment.",
           bounceType: null,
           bounceClassification: null,
           bounceReason: null,
@@ -984,10 +974,7 @@ export function createDeliveryService(deps: DeliveryDeps) {
         dispatched = Delivery.transitionTo(dispatched, "delivered", now);
       }
 
-      if (ctx.mode === "sandbox") {
-        // Sandbox synthesized the provider outcome above and has no external
-        // event racing this transition. Live mode already persisted handoff
-        // before archive and uses the partial message-id update above.
+      if (simulated) {
         await deps.deliveries.update(ctx, dispatched);
       }
       await deps.events.publish([

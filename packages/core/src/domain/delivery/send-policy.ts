@@ -3,7 +3,6 @@ import type { EmailAddress } from "@core/domain/email-address";
 import type { DomainErrorCode } from "@core/domain/errors";
 import { DomainError } from "@core/domain/errors";
 import type { AccountMode } from "@core/domain/identity/account";
-import { Account } from "@core/domain/identity/account";
 import { AgentIdentity } from "@core/domain/identity/agent-identity";
 import { Scope } from "@core/domain/identity/scope";
 
@@ -59,18 +58,6 @@ export const SendPolicy = {
 
     const identity = input.identity;
     if (identity !== null) {
-      // In a `test` environment the allowlist stops being optional. The whole
-      // point of that mode is that it sends for real, which makes an identity
-      // with no allowlist a development agent that can mail a customer.
-      if (Account.requiresAllowlist(input.mode) && identity.recipientAllowlist === null) {
-        return reject(
-          "send_rejected",
-          `Identity "${identity.name}" has no recipient allowlist, and a test ` +
-            "environment sends for real. Give it one, or move it to a sandbox environment.",
-          { mode: input.mode, identity: identity.name },
-        );
-      }
-
       const blocked = input.recipients.filter(
         (recipient) => !AgentIdentity.canSendTo(identity, recipient),
       );

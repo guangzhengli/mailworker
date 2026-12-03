@@ -38,6 +38,11 @@ export interface CreateEnvironmentRequest {
    * inboxes at all, because an address needs a domain this environment owns.
    */
   readonly domain?: string;
+  readonly testRecipients?: readonly string[];
+}
+
+export interface UpdateEnvironmentRequest {
+  readonly testRecipients?: readonly string[];
 }
 
 export interface CreateIdentityRequest {
@@ -75,13 +80,26 @@ export function createIdentityService(deps: IdentityDeps) {
       return await deps.accounts.listByProject(ctx.projectId);
     },
 
-    /**
-     * Add an environment to this project.
-     *
-     * `admin` only, and the account id is derived rather than chosen: it is the
-     * tenant key every row in the new environment will carry, so letting a
-     * caller pick it is letting them collide with an existing one.
-     */
+    async updateEnvironment(
+      ctx: Caller,
+      id: AccountId,
+      input: UpdateEnvironmentRequest,
+    ): Promise<Account> {
+      Caller.require(ctx, "admin");
+      const account = await deps.accounts.findById(id);
+      if (account === null || account.projectId !== ctx.projectId) {
+        throw notFound("environment_not_found", `No environment ${id}.`, { id });
+      }
+      const updated: Account = {
+        ...account,
+        ...(input.testRecipients === undefined
+          ? {}
+          : { testRecipients: Account.parseTestRecipients(input.testRecipients) }),
+      };
+      await deps.accounts.update(updated);
+      return updated;
+    },
+
     async createEnvironment(ctx: Caller, input: CreateEnvironmentRequest): Promise<Account> {
       Caller.require(ctx, "admin");
 
@@ -98,6 +116,7 @@ export function createIdentityService(deps: IdentityDeps) {
         env: input.env,
         name: input.name ?? input.env,
         mode: input.mode,
+        ...(input.testRecipients === undefined ? {} : { testRecipients: input.testRecipients }),
         now: deps.clock.now(),
       });
 
@@ -123,7 +142,7 @@ export function createIdentityService(deps: IdentityDeps) {
             catchAllMode: "reject",
             catchAllInboxId: null,
             autocreatePattern: null,
-            sendingStatus: account.mode === "sandbox" ? "verified" : "unverified",
+            sendingStatus: account.mode === "test" ? "verified" : "unverified",
             dkimSelector: null,
           },
         );

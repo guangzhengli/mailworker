@@ -10,7 +10,7 @@ import { UNKNOWN_SENDER_AUTH } from "@core/domain/mailbox/sender-auth";
 import type { Ulid } from "@core/domain/ulid";
 
 export type Direction = "inbound" | "outbound";
-export type MessageOrigin = "email" | "injected" | "sandbox" | "outbound";
+export type MessageOrigin = "email" | "injected" | "loopback" | "outbound";
 
 export interface AttachmentMeta {
   readonly id: Ulid;

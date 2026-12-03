@@ -1,6 +1,6 @@
 import type { DeliveryService } from "@core/application";
 import type { AgentIdentity, Caller } from "@core/domain";
-import { AgentIdentity as Identity, isDomainError } from "@core/domain";
+import { Account, AgentIdentity as Identity, isDomainError } from "@core/domain";
 import type { Harness } from "@core/testing";
 import { createHarness, TEST_DOMAIN } from "@core/testing";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -35,9 +35,9 @@ async function seedIdentity(
   return identity;
 }
 
-describe("sandbox environments", () => {
+describe("test environments", () => {
   it("loops a dispatched send back through the inbound path", async () => {
-    const ctx = inMode("sandbox");
+    const ctx = inMode("test");
     const queued = await send(ctx, {
       from: FROM,
       to: ["user@corp.com"],
@@ -55,7 +55,7 @@ describe("sandbox environments", () => {
   });
 
   it("gives the looped-back copy its own Message-ID", async () => {
-    const ctx = inMode("sandbox");
+    const ctx = inMode("test");
     const queued = await send(ctx, {
       from: FROM,
       to: ["user@corp.com"],
@@ -72,7 +72,7 @@ describe("sandbox environments", () => {
   });
 
   it("synthesizes a delivered event, because no provider will send one", async () => {
-    const ctx = inMode("sandbox");
+    const ctx = inMode("test");
     const queued = await send(ctx, {
       from: FROM,
       to: ["user@corp.com"],
@@ -84,7 +84,7 @@ describe("sandbox environments", () => {
     expect(result.outcome).toBe("dispatched");
 
     const stored = await h.deps.deliveries.findById(ctx, queued.delivery.id);
-    // `delivered`, not `dispatched`: a sandbox timeline that stopped at handoff
+    // `delivered`, not `dispatched`: a test timeline that stopped at handoff
     // would read as stuck rather than as finished.
     expect(stored?.status).toBe("delivered");
 
@@ -109,51 +109,84 @@ describe("sandbox environments", () => {
   });
 });
 
-describe("test environments", () => {
-  it("refuses an identity with no recipient allowlist", async () => {
+describe("test recipients", () => {
+  async function seedTestAccount(testRecipients: string[]): Promise<Caller> {
+    const ctx = inMode("test");
+    await h.deps.accounts.insert(
+      Account.create({
+        id: ctx.accountId,
+        projectId: ctx.projectId,
+        env: "test",
+        name: "Test",
+        mode: "test",
+        testRecipients,
+        now: h.clock.now(),
+      }),
+    );
+    return ctx;
+  }
+
+  it("sends for real when every recipient is on the list", async () => {
+    const ctx = await seedTestAccount(["*@corp.com"]);
+    const queued = await send(ctx, {
+      from: FROM,
+      to: ["user@corp.com"],
+      cc: ["lead@corp.com"],
+      subject: "Hi",
+      text: "Hi",
+    });
+    await dispatch(ctx, { deliveryId: queued.delivery.id });
+
+    expect(h.transport.sent.at(-1)?.simulated).toBe(false);
+    expect(h.loopback.delivered).toHaveLength(0);
+    const stored = await h.deps.deliveries.findById(ctx, queued.delivery.id);
+    expect(stored?.status).toBe("dispatched");
+  });
+
+  it("keeps the whole send inside when any recipient is off the list", async () => {
+    const ctx = await seedTestAccount(["*@corp.com"]);
+    const queued = await send(ctx, {
+      from: FROM,
+      to: ["user@corp.com", "customer@else.com"],
+      subject: "Hi",
+      text: "Hi",
+    });
+    await dispatch(ctx, { deliveryId: queued.delivery.id });
+
+    expect(h.transport.sent.at(-1)?.simulated).toBe(true);
+    expect(h.loopback.delivered).toHaveLength(2);
+    const stored = await h.deps.deliveries.findById(ctx, queued.delivery.id);
+    expect(stored?.status).toBe("delivered");
+  });
+
+  it("does not require an agent to have its own allowlist", async () => {
     const identity = await seedIdentity({ recipientAllowlist: null });
     const ctx = { ...inMode("test"), identityId: identity.id };
     const inbox = await h.seedInbox(`test-agent@${TEST_DOMAIN}`, { identityId: identity.id });
 
-    // `test` sends for real, so an unrestricted identity here is a development
-    // agent that can mail a customer.
+    const result = await send(ctx, {
+      from: inbox.address,
+      to: ["user@corp.com"],
+      subject: "Hi",
+      text: "Hi",
+    });
+    expect(result.outcome).toBe("queued");
+  });
+
+  it("normalizes the list and refuses something that is not an address", async () => {
+    const ctx = await seedTestAccount([]);
+    const updated = await h.services.identity.updateEnvironment(h.ctx, ctx.accountId, {
+      testRecipients: [" Me@Corp.com ", "*@team.example", "me@corp.com", ""],
+    });
+    expect(updated.testRecipients).toEqual(["me@corp.com", "*@team.example"]);
+
     await expect(
-      send(ctx, { from: inbox.address, to: ["user@corp.com"], subject: "Hi", text: "Hi" }),
+      h.services.identity.updateEnvironment(h.ctx, ctx.accountId, {
+        testRecipients: ["not-an-address"],
+      }),
     ).rejects.toSatisfy(
-      (error: unknown) => isDomainError(error) && error.code === "send_rejected",
+      (error: unknown) => isDomainError(error) && error.code === "invalid_argument",
     );
-  });
-
-  it("allows one that has an allowlist covering the recipient", async () => {
-    const identity = await seedIdentity({ recipientAllowlist: ["*@corp.com"] });
-    const ctx = { ...inMode("test"), identityId: identity.id };
-    const inbox = await h.seedInbox(`allowed-agent@${TEST_DOMAIN}`, {
-      identityId: identity.id,
-    });
-
-    const result = await send(ctx, {
-      from: inbox.address,
-      to: ["user@corp.com"],
-      subject: "Hi",
-      text: "Hi",
-    });
-    expect(result.outcome).toBe("queued");
-  });
-
-  it("does not impose an allowlist on a sandbox environment", async () => {
-    const identity = await seedIdentity({ recipientAllowlist: null });
-    const ctx = { ...inMode("sandbox"), identityId: identity.id };
-    const inbox = await h.seedInbox(`sandbox-agent@${TEST_DOMAIN}`, {
-      identityId: identity.id,
-    });
-
-    const result = await send(ctx, {
-      from: inbox.address,
-      to: ["user@corp.com"],
-      subject: "Hi",
-      text: "Hi",
-    });
-    expect(result.outcome).toBe("queued");
   });
 });
 

@@ -1053,7 +1053,7 @@ export class InMemoryDomains implements DomainRepository {
   }
 }
 
-/** Records what a sandbox send looped back, so a test can assert it never left. */
+/** Records what a test send looped back, so a test can assert it never left. */
 export class RecordingLoopback implements LoopbackSink {
   readonly delivered: { ctx: Caller; message: LoopbackMessage }[] = [];
 
@@ -1075,6 +1075,10 @@ export class InMemoryAccounts implements AccountRepository {
 
   async insert(account: Account): Promise<void> {
     this.rows.set(account.id, account);
+  }
+
+  async update(account: Account): Promise<void> {
+    if (this.rows.has(account.id)) this.rows.set(account.id, account);
   }
 }
 
