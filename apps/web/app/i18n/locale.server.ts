@@ -19,7 +19,7 @@ export function localeOrDefault(value: unknown): Locale {
 }
 
 /** Same parser as `workers/http/session.ts`, kept local so this module has no dependency on it. */
-function readCookie(header: string | null, name: string): string | null {
+export function readCookie(header: string | null, name: string): string | null {
   if (header === null) return null;
   for (const pair of header.split(";")) {
     const eq = pair.indexOf("=");

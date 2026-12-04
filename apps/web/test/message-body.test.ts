@@ -82,7 +82,7 @@ async function seedMessage(html: string): Promise<string> {
   return page.items[0]!.id;
 }
 
-async function fetchBody(id: string, search = ""): Promise<Response> {
+async function fetchBody(id: string, search = "", cookie = ""): Promise<Response> {
   const context = new RouterContextProvider();
   context.set(workerContext, {
     env,
@@ -94,7 +94,7 @@ async function fetchBody(id: string, search = ""): Promise<Response> {
   return (await loader({
     context,
     request: new Request(`https://mailworker.test/messages/${id}/body${search}`, {
-      headers: { Cookie: `mw_session=${sealed}` },
+      headers: { Cookie: `mw_session=${sealed}${cookie === "" ? "" : `; ${cookie}`}` },
     }),
     params: { id },
   } as never)) as Response;
@@ -153,21 +153,44 @@ describe("GET /messages/:id/body", () => {
     );
   });
 
-  it("blocks remote images until the reader asks for them", async () => {
+  it("loads remote images through the signed proxy by default", async () => {
     const id = await seedMessage('<p>Hi</p><img src="https://tracker.test/x.gif">');
 
-    const blocked = await fetchBody(id);
-    const blockedHtml = await blocked.text();
-    // The URL is parked on `data-blocked-src`, not removed — that is what lets
-    // "load images" restore it. What must be gone is the attribute the browser
-    // would fetch from.
-    expect(blockedHtml).toContain('data-blocked-src="https://tracker.test/x.gif"');
-    expect(/[^-]src="https:\/\/tracker\.test/.test(blockedHtml)).toBe(false);
-    expect(blocked.headers.get("Content-Security-Policy")).toContain("img-src data:;");
-    expect(blocked.headers.get("Cache-Control")).toBe("private, no-store");
+    const response = await fetchBody(id);
+    const html = await response.text();
+    const src = /<img src="([^"]+)"/.exec(html)?.[1]?.replaceAll("&amp;", "&") ?? "";
+    // The browser only ever talks to this origin; the sender's URL is a parameter.
+    expect(src.startsWith("/img?u=https%3A%2F%2Ftracker.test%2Fx.gif&s=")).toBe(true);
+    expect(/[^-]src="https:\/\/tracker\.test/.test(html)).toBe(false);
+    expect(response.headers.get("Content-Security-Policy")).toContain(
+      "img-src data: https://mailworker.test;",
+    );
+    expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+  });
 
-    const allowed = await fetchBody(id, "?images=1");
-    expect(await allowed.text()).toContain("tracker.test");
-    expect(allowed.headers.get("Content-Security-Policy")).toContain("img-src data: https:");
+  it("blocks remote images at muted addresses, the ask preference, or ?images=0", async () => {
+    const id = await seedMessage('<p>Hi</p><img src="https://tracker.test/x.gif">');
+
+    for (const blocked of [
+      await fetchBody(id, "?images=0"),
+      await fetchBody(id, "", "mw_images=ask"),
+    ]) {
+      const html = await blocked.text();
+      // Parked on `data-blocked-src`, so the in-frame link can restore it.
+      expect(html).toContain('data-blocked-src="https://tracker.test/x.gif"');
+      expect(html).not.toContain("/img?");
+      expect(blocked.headers.get("Content-Security-Policy")).toContain("img-src data:;");
+    }
+
+    const override = await fetchBody(id, "?images=1", "mw_images=ask");
+    expect(await override.text()).toContain("/img?u=");
+
+    const message = (await (await api(`/v1/messages/${id}`)).json()) as MessageDto;
+    await api(`/v1/inboxes/${message.inboxId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ muted: true }),
+    });
+    const muted = await fetchBody(id);
+    expect(await muted.text()).toContain("data-blocked-src");
   });
 });

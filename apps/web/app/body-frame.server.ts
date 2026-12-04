@@ -17,7 +17,7 @@ export function bodyFrameResponse(options: BodyFrameOptions): Response {
     "default-src 'none'",
     "style-src 'unsafe-inline'",
     `script-src 'nonce-${nonce}'`,
-    `img-src ${options.allowRemoteImages ? "data: https:" : "data:"}`,
+    `img-src ${options.allowRemoteImages ? `data: ${options.parentOrigin}` : "data:"}`,
     "frame-ancestors 'self'",
     "form-action 'none'",
     "base-uri 'none'",
