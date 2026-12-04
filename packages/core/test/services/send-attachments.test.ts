@@ -204,6 +204,23 @@ describe("delivery.preview", () => {
     ]);
   });
 
+  it("returns one attachment's bytes by position", async () => {
+    const result = await send(h.ctx, {
+      from: FROM,
+      to: ["user@corp.com"],
+      subject: "Invoice",
+      text: "Hi",
+      attachments: [attachment()],
+    });
+
+    const file = await h.services.delivery.previewAttachment(h.ctx, result.delivery.id, 0);
+    expect(file.filename).toBe("report.csv");
+    expect(file.content.byteLength).toBe(5);
+    await expect(
+      h.services.delivery.previewAttachment(h.ctx, result.delivery.id, 1),
+    ).rejects.toMatchObject({ code: "message_not_found" });
+  });
+
   it("reads a message that is still held for approval", async () => {
     // The whole point of `preview`: the sent copy is written at dispatch, so
     // without this an approver would be releasing an id rather than a message.

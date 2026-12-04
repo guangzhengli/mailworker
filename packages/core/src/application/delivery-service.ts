@@ -217,6 +217,25 @@ const UNKNOWN_HANDOFF_REASON =
   "Dispatch worker stopped during provider hand-off; delivery outcome is unknown. Verify before retrying.";
 
 export function createDeliveryService(deps: DeliveryDeps) {
+  async function storedPayload(ctx: Caller, deliveryId: Ulid): Promise<DeliveryPayload> {
+    Caller.require(ctx, "message:read");
+    const delivery = await deps.deliveries.findById(ctx, deliveryId);
+    if (delivery === null) {
+      throw notFound("message_not_found", `No delivery ${deliveryId}.`, { deliveryId });
+    }
+    assertDeliveryAccess(ctx, delivery);
+    if (delivery.payloadKey === null) {
+      throw notFound("message_not_found", `Delivery ${deliveryId} has no stored payload.`, {
+        deliveryId,
+      });
+    }
+    const bytes = await deps.blobs.get(ctx, delivery.payloadKey);
+    if (bytes === null) {
+      throw notFound("message_not_found", `Payload for ${deliveryId} is gone.`, { deliveryId });
+    }
+    return decodePayload(bytes);
+  }
+
   async function publishStagedDispatch(ctx: Caller, deliveryId: Ulid): Promise<void> {
     await deps.dispatchQueue.enqueue(ctx, deliveryId);
   }
@@ -1296,29 +1315,7 @@ export function createDeliveryService(deps: DeliveryDeps) {
     },
 
     async preview(ctx: Caller, deliveryId: Ulid): Promise<DeliveryPreview> {
-      Caller.require(ctx, "message:read");
-      const delivery = await deps.deliveries.findById(ctx, deliveryId);
-      if (delivery === null) {
-        throw notFound("message_not_found", `No delivery ${deliveryId}.`, { deliveryId });
-      }
-      assertDeliveryAccess(ctx, delivery);
-      if (delivery.payloadKey === null) {
-        throw notFound("message_not_found", `Delivery ${deliveryId} has no stored payload.`, {
-          deliveryId,
-        });
-      }
-
-      const bytes = await deps.blobs.get(ctx, delivery.payloadKey);
-      if (bytes === null) {
-        // Retention swept it, or it was never written. Not an error worth a 500:
-        // the delivery row is intact and the timeline still answers the question
-        // the page was opened to ask.
-        throw notFound("message_not_found", `Payload for ${deliveryId} is gone.`, {
-          deliveryId,
-        });
-      }
-
-      const payload = decodePayload(bytes);
+      const payload = await storedPayload(ctx, deliveryId);
       const parent =
         payload.inReplyToMessageId !== undefined && payload.inReplyToMessageId !== null
           ? await deps.messages.findById(ctx, payload.inReplyToMessageId)
@@ -1346,6 +1343,26 @@ export function createDeliveryService(deps: DeliveryDeps) {
           inline: one.inline,
         })),
       };
+    },
+
+    async previewAttachment(
+      ctx: Caller,
+      deliveryId: Ulid,
+      index: number,
+    ): Promise<{ readonly filename: string; readonly content: Uint8Array }> {
+      const payload = await storedPayload(ctx, deliveryId);
+      const spec = payload.attachments?.[index];
+      if (spec === undefined) {
+        throw notFound(
+          "message_not_found",
+          `Delivery ${deliveryId} has no attachment ${index}.`,
+          {
+            deliveryId,
+            index,
+          },
+        );
+      }
+      return { filename: spec.filename, content: Attachment.decode(spec) };
     },
 
     async list(ctx: Caller, query: ListDeliveriesQuery = {}): Promise<Page<Delivery>> {
