@@ -51,7 +51,7 @@ export const SendPolicy = {
     if (input.identity !== null && !AgentIdentity.canSendAs(input.identity, input.from)) {
       return reject(
         "send_rejected",
-        `Identity "${input.identity.name}" may not send as ${input.from}.`,
+        `Agent "${input.identity.name}" may not send as ${input.from}.`,
         { from: input.from, sendAs: input.identity.sendAs },
       );
     }
@@ -64,7 +64,7 @@ export const SendPolicy = {
       if (blocked.length > 0) {
         return reject(
           "send_rejected",
-          `Identity "${identity.name}" may not send to ${blocked.join(", ")}.`,
+          `Agent "${identity.name}" may not send to ${blocked.join(", ")}.`,
           { blocked, allowlist: identity.recipientAllowlist },
         );
       }
@@ -84,7 +84,7 @@ export const SendPolicy = {
     if (quota !== null && input.sentInWindow >= quota) {
       return reject(
         "quota_exceeded",
-        `Identity "${input.identity?.name}" reached its quota of ${quota} messages.`,
+        `Agent "${input.identity?.name}" reached its quota of ${quota} messages.`,
         { quota, sent: input.sentInWindow },
       );
     }
@@ -98,7 +98,7 @@ export const SendPolicy = {
     if (input.identity?.requireApproval === true) {
       return {
         kind: "require_approval",
-        reason: `Identity "${input.identity.name}" requires human approval for every send.`,
+        reason: `Agent "${input.identity.name}" requires human approval for every send.`,
       };
     }
 

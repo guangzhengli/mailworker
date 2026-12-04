@@ -262,7 +262,7 @@ export function createDeliveryService(deps: DeliveryDeps) {
     if (result === "quota_exceeded") {
       throw new DomainError(
         "quota_exceeded",
-        `Identity reached its quota of ${quota?.maximum ?? 0} messages.`,
+        `Agent reached its quota of ${quota?.maximum ?? 0} messages.`,
         { quota: quota?.maximum ?? 0, identityId: quota?.identityId ?? null },
       );
     }
