@@ -86,12 +86,19 @@ export interface SanitizeOptions {
    * read receipt the recipient never agreed to.
    */
   readonly allowRemoteImages?: boolean;
+  /**
+   * Where an allowed remote image is loaded from instead of the sender's
+   * server, such as a proxy. Returning null drops the image.
+   */
+  readonly remoteImageSrc?: (url: string) => string | null;
 }
 
 export interface SanitizeResult {
   readonly html: string;
   /** How many remote images were neutralised — surfaced so a UI can offer "show images". */
   readonly blockedRemoteImages: number;
+  /** Every remote image URL in the body, in order, whether blocked or not. */
+  readonly remoteImages: readonly string[];
   /** Tag names that were dropped along with their content. */
   readonly droppedTags: readonly string[];
 }
@@ -100,6 +107,7 @@ export function sanitizeHtml(input: string, options: SanitizeOptions = {}): Sani
   const out: string[] = [];
   const dropped = new Set<string>();
   const openTags: string[] = [];
+  const remoteImages: string[] = [];
   let blockedRemoteImages = 0;
   let i = 0;
 
@@ -157,7 +165,7 @@ export function sanitizeHtml(input: string, options: SanitizeOptions = {}): Sani
       continue;
     }
 
-    const rendered = renderOpenTag(tag, allowedAttrs, options);
+    const rendered = renderOpenTag(tag, allowedAttrs, options, remoteImages);
     blockedRemoteImages += rendered.blockedRemoteImages;
     out.push(rendered.html);
     if (!VOID.has(tag.name) && !tag.selfClosing) openTags.push(tag.name);
@@ -168,7 +176,7 @@ export function sanitizeHtml(input: string, options: SanitizeOptions = {}): Sani
   // is embedded in.
   for (const name of [...openTags].reverse()) out.push(`</${name}>`);
 
-  return { html: out.join(""), blockedRemoteImages, droppedTags: [...dropped] };
+  return { html: out.join(""), blockedRemoteImages, remoteImages, droppedTags: [...dropped] };
 }
 
 export interface Tag {
@@ -227,6 +235,7 @@ function renderOpenTag(
   tag: Tag,
   allowedAttrs: readonly string[],
   options: SanitizeOptions,
+  remoteImages: string[],
 ): { html: string; blockedRemoteImages: number } {
   const parts: string[] = [tag.name];
   let blockedRemoteImages = 0;
@@ -246,12 +255,15 @@ function renderOpenTag(
       if (url === null) continue;
       // `cid:` points at an attachment we already hold, so it leaks nothing.
       const isRemote = !url.startsWith("cid:");
+      if (isRemote) remoteImages.push(url);
       if (isRemote && options.allowRemoteImages !== true) {
         blockedRemoteImages++;
         parts.push(`data-blocked-src="${escapeAttr(url)}"`);
         continue;
       }
-      parts.push(`src="${escapeAttr(url)}"`);
+      const src = isRemote && options.remoteImageSrc ? options.remoteImageSrc(url) : url;
+      if (src === null) continue;
+      parts.push(`src="${escapeAttr(src)}"`);
       continue;
     }
     parts.push(`${attr}="${escapeAttr(raw)}"`);

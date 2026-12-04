@@ -76,6 +76,30 @@ describe("sanitizeHtml", () => {
     expect(result.html).toContain('src="https://cdn.example/logo.png"');
   });
 
+  it("rewrites allowed remote images through remoteImageSrc", () => {
+    const result = sanitizeHtml(
+      '<img src="https://cdn.example/logo.png"><img src="ftp-ish/relative.png"><img src="cid:a@b">',
+      {
+        allowRemoteImages: true,
+        remoteImageSrc: (url) =>
+          url.startsWith("https:") ? `/img?u=${encodeURIComponent(url)}` : null,
+      },
+    );
+    expect(result.remoteImages).toEqual([
+      "https://cdn.example/logo.png",
+      "ftp-ish/relative.png",
+    ]);
+    expect(result.html).toContain('src="/img?u=https%3A%2F%2Fcdn.example%2Flogo.png"');
+    expect(result.html).not.toContain('cdn.example/logo.png"');
+    expect(result.html).not.toContain("relative.png");
+    expect(result.html).toContain('src="cid:a@b"');
+  });
+
+  it("lists remote images even while blocking them", () => {
+    const result = sanitizeHtml('<img src="https://tracker.example/pixel.gif">');
+    expect(result.remoteImages).toEqual(["https://tracker.example/pixel.gif"]);
+  });
+
   it("always allows cid: images, which leak nothing", () => {
     const result = sanitizeHtml('<img src="cid:logo@example">');
     expect(result.blockedRemoteImages).toBe(0);
