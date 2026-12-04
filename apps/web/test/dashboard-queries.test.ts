@@ -456,6 +456,16 @@ describe("D1DashboardQueries", () => {
       problems: 1,
     });
     await expect(queries.mailCounts(caller, NOW, [])).resolves.toMatchObject({ problems: 0 });
+
+    const approver: Caller = { ...ADMIN, scopes: ["message:read", "message:approve"] };
+    await expect(queries.mailCounts(approver, NOW, statuses)).resolves.toEqual({
+      inboxUnread: 0,
+      unreadByInbox: {},
+      activeEphemeralInboxes: 0,
+      mutedPersistentInboxes: 0,
+      pendingApproval: 1,
+      problems: 2,
+    });
   });
 
   it("returns deliveries only for visible outbound copies and accepts more than 100 IDs", async () => {
@@ -534,9 +544,9 @@ describe("D1DashboardQueries", () => {
 
   it("does not let a read-only projection bypass scopes", async () => {
     const noInboxRead: Caller = { ...ADMIN, scopes: ["message:read"] };
-    await expect(queries.mailCounts(noInboxRead, NOW, [])).rejects.toMatchObject({
-      code: "forbidden",
-    });
+    await expect(
+      queries.mailCounts({ ...ADMIN, scopes: ["inbox:read"] }, NOW, []),
+    ).rejects.toMatchObject({ code: "forbidden" });
     await expect(
       queries.deliveriesForMessages({ ...ADMIN, scopes: ["inbox:read"] }, []),
     ).rejects.toMatchObject({ code: "forbidden" });

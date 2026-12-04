@@ -146,48 +146,56 @@ export class D1DashboardQueries {
     problemStatuses: readonly string[],
   ): Promise<MailCounts> {
     CallerRules.require(ctx, "message:read");
-    CallerRules.require(ctx, "inbox:read");
     const identityId = CallerRules.has(ctx, "admin") ? null : ctx.identityId;
+    // Address counts need inbox:read; a key without it still gets the delivery counts.
+    const readsInboxes = CallerRules.has(ctx, "inbox:read");
 
     const [unread, addresses, delivery] = await Promise.all([
-      this.db
-        .select({
-          id: inboxes.id,
-          muted: inboxes.muted,
-          count: sql<number>`count(*)`,
-        })
-        .from(messages)
-        .innerJoin(
-          inboxes,
-          and(eq(inboxes.accountId, messages.accountId), eq(inboxes.id, messages.inboxId)),
-        )
-        .where(
-          and(
-            eq(messages.accountId, ctx.accountId),
-            eq(messages.direction, "inbound"),
-            eq(messages.seen, false),
-            isNull(messages.archivedAt),
-            isNull(inboxes.deletedAt),
-            identityId === null
-              ? undefined
-              : and(eq(messages.identityId, identityId), eq(inboxes.identityId, identityId)),
-          ),
-        )
-        .groupBy(inboxes.id, inboxes.muted),
-      this.db
-        .select({
-          ephemeral: sql<number>`count(*) FILTER (WHERE ${inboxes.kind} = 'ephemeral')`,
-          mutedPersistent: sql<number>`count(*) FILTER (WHERE ${inboxes.kind} = 'persistent' AND ${inboxes.muted} = 1)`,
-        })
-        .from(inboxes)
-        .where(
-          and(
-            eq(inboxes.accountId, ctx.accountId),
-            isNull(inboxes.deletedAt),
-            or(isNull(inboxes.expiresAt), gt(inboxes.expiresAt, toIsoText(now))),
-            identityId === null ? undefined : eq(inboxes.identityId, identityId),
-          ),
-        ),
+      !readsInboxes
+        ? Promise.resolve([])
+        : this.db
+            .select({
+              id: inboxes.id,
+              muted: inboxes.muted,
+              count: sql<number>`count(*)`,
+            })
+            .from(messages)
+            .innerJoin(
+              inboxes,
+              and(eq(inboxes.accountId, messages.accountId), eq(inboxes.id, messages.inboxId)),
+            )
+            .where(
+              and(
+                eq(messages.accountId, ctx.accountId),
+                eq(messages.direction, "inbound"),
+                eq(messages.seen, false),
+                isNull(messages.archivedAt),
+                isNull(inboxes.deletedAt),
+                identityId === null
+                  ? undefined
+                  : and(
+                      eq(messages.identityId, identityId),
+                      eq(inboxes.identityId, identityId),
+                    ),
+              ),
+            )
+            .groupBy(inboxes.id, inboxes.muted),
+      !readsInboxes
+        ? Promise.resolve([])
+        : this.db
+            .select({
+              ephemeral: sql<number>`count(*) FILTER (WHERE ${inboxes.kind} = 'ephemeral')`,
+              mutedPersistent: sql<number>`count(*) FILTER (WHERE ${inboxes.kind} = 'persistent' AND ${inboxes.muted} = 1)`,
+            })
+            .from(inboxes)
+            .where(
+              and(
+                eq(inboxes.accountId, ctx.accountId),
+                isNull(inboxes.deletedAt),
+                or(isNull(inboxes.expiresAt), gt(inboxes.expiresAt, toIsoText(now))),
+                identityId === null ? undefined : eq(inboxes.identityId, identityId),
+              ),
+            ),
       this.db
         .select({
           pendingApproval: sql<number>`count(*) FILTER (WHERE ${deliveries.status} = 'pending_approval')`,
