@@ -6,8 +6,8 @@ export type ResolvedTheme = "light" | "dark";
 const STORAGE_KEY = "mailworker-theme";
 
 const PAGE_BG: Record<ResolvedTheme, string> = {
-  light: "oklch(0.9700 0.0029 264.5420)",
-  dark: "oklch(0.1492 0.0093 263.9667)",
+  light: "oklch(0.985 0.002 270)",
+  dark: "oklch(0.165 0.004 270)",
 };
 
 type ThemeContextValue = {

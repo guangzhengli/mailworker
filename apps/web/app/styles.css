@@ -7,38 +7,38 @@
 @custom-variant dark (&:is(.dark *));
 
 :root {
-  --background: oklch(0.9700 0.0029 264.5420);
-  --foreground: oklch(0.1801 0.0191 255.7673);
-  --card: oklch(1.0000 0 0);
-  --card-foreground: oklch(0.1801 0.0191 255.7673);
-  --popover: oklch(1.0000 0 0);
-  --popover-foreground: oklch(0.1801 0.0191 255.7673);
-  --primary: oklch(0.6007 0.1903 257.9419);
-  --primary-foreground: oklch(1.0000 0 0);
-  --secondary: oklch(0.9394 0.0046 258.3251);
-  --secondary-foreground: oklch(0.2786 0.0211 257.2774);
-  --muted: oklch(0.9504 0.0042 236.4983);
-  --muted-foreground: oklch(0.4789 0.0204 256.3497);
-  --accent: oklch(0.9209 0.0294 257.7666);
-  --accent-foreground: oklch(0.3232 0.1376 260.7577);
-  --destructive: oklch(0.6207 0.2203 24.8903);
-  --destructive-foreground: oklch(1.0000 0 0);
-  --border: oklch(0.8994 0.0064 255.4779);
-  --input: oklch(0.9205 0.0052 247.8807);
-  --ring: oklch(0.6007 0.1903 257.9419);
-  --chart-1: oklch(0.6007 0.1903 257.9419);
-  --chart-2: oklch(0.6369 0.1247 171.0112);
-  --chart-3: oklch(0.5495 0.2003 300.1164);
-  --chart-4: oklch(0.6806 0.1901 45.0513);
-  --chart-5: oklch(0.6198 0.2297 5.1656);
-  --sidebar: oklch(0.9504 0.0042 236.4983);
-  --sidebar-foreground: oklch(0.1801 0.0191 255.7673);
-  --sidebar-primary: oklch(0.6007 0.1903 257.9419);
-  --sidebar-primary-foreground: oklch(1.0000 0 0);
-  --sidebar-accent: oklch(0.9209 0.0294 257.7666);
-  --sidebar-accent-foreground: oklch(0.3232 0.1376 260.7577);
-  --sidebar-border: oklch(0.8994 0.0064 255.4779);
-  --sidebar-ring: oklch(0.6007 0.1903 257.9419);
+  --background: oklch(0.985 0.002 270);
+  --foreground: oklch(0.21 0.006 270);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.21 0.006 270);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.21 0.006 270);
+  --primary: oklch(0.55 0.15 276);
+  --primary-foreground: oklch(1 0 0);
+  --secondary: oklch(0.955 0.003 270);
+  --secondary-foreground: oklch(0.27 0.006 270);
+  --muted: oklch(0.962 0.003 270);
+  --muted-foreground: oklch(0.50 0.008 270);
+  --accent: oklch(0.955 0.003 270);
+  --accent-foreground: oklch(0.21 0.006 270);
+  --destructive: oklch(0.58 0.19 25);
+  --destructive-foreground: oklch(1 0 0);
+  --border: oklch(0.915 0.004 270);
+  --input: oklch(0.895 0.005 270);
+  --ring: oklch(0.55 0.15 276);
+  --chart-1: oklch(0.55 0.15 276);
+  --chart-2: oklch(0.62 0.12 171);
+  --chart-3: oklch(0.58 0.16 300);
+  --chart-4: oklch(0.70 0.15 60);
+  --chart-5: oklch(0.62 0.19 15);
+  --sidebar: oklch(0.97 0.003 270);
+  --sidebar-foreground: oklch(0.21 0.006 270);
+  --sidebar-primary: oklch(0.55 0.15 276);
+  --sidebar-primary-foreground: oklch(1 0 0);
+  --sidebar-accent: oklch(0.93 0.004 270);
+  --sidebar-accent-foreground: oklch(0.21 0.006 270);
+  --sidebar-border: oklch(0.915 0.004 270);
+  --sidebar-ring: oklch(0.55 0.15 276);
 
   --font-sans: "Inter Variable", Inter, system-ui, -apple-system, "PingFang SC",
     "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
@@ -46,175 +46,117 @@
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace,
     SFMono-Regular, Menlo, "PingFang SC", "Microsoft YaHei", monospace;
 
-  --radius: 1.5rem;
-  --shadow-x: 0px;
-  --shadow-y: 2px;
-  --shadow-blur: 28px;
-  --shadow-spread: 0px;
-  --shadow-opacity: 0.10;
-  --shadow-color: #4e5661;
-  --shadow-2xs: 0px 2px 28px 0px hsl(214.7368 10.8571% 34.3137% / 0.05);
-  --shadow-xs: 0px 2px 28px 0px hsl(214.7368 10.8571% 34.3137% / 0.05);
-  --shadow-sm: 0px 2px 28px 0px hsl(214.7368 10.8571% 34.3137% / 0.10), 0px 1px 2px -1px hsl(214.7368 10.8571% 34.3137% / 0.10);
-  --shadow: 0px 2px 28px 0px hsl(214.7368 10.8571% 34.3137% / 0.10), 0px 1px 2px -1px hsl(214.7368 10.8571% 34.3137% / 0.10);
-  --shadow-md: 0px 2px 28px 0px hsl(214.7368 10.8571% 34.3137% / 0.10), 0px 2px 4px -1px hsl(214.7368 10.8571% 34.3137% / 0.10);
-  --shadow-lg: 0px 2px 28px 0px hsl(214.7368 10.8571% 34.3137% / 0.10), 0px 4px 6px -1px hsl(214.7368 10.8571% 34.3137% / 0.10);
-  --shadow-xl: 0px 2px 28px 0px hsl(214.7368 10.8571% 34.3137% / 0.10), 0px 8px 10px -1px hsl(214.7368 10.8571% 34.3137% / 0.10);
-  --shadow-2xl: 0px 2px 28px 0px hsl(214.7368 10.8571% 34.3137% / 0.25);
+  /* Radius scale: 4 / 6 / 8 / 10px. */
+  --radius: 0.625rem;
+  --radius-control: 0.375rem;
+
+  --shadow-2xs: 0 1px 1px 0 oklch(0 0 0 / 0.03);
+  --shadow-xs: 0 1px 2px 0 oklch(0 0 0 / 0.04);
+  --shadow-sm: 0 1px 2px 0 oklch(0 0 0 / 0.05);
+  --shadow: 0 1px 3px 0 oklch(0 0 0 / 0.06), 0 1px 2px -1px oklch(0 0 0 / 0.06);
+  --shadow-md: 0 4px 12px -2px oklch(0 0 0 / 0.08), 0 2px 4px -2px oklch(0 0 0 / 0.05);
+  --shadow-lg: 0 12px 32px -8px oklch(0 0 0 / 0.14), 0 4px 8px -4px oklch(0 0 0 / 0.06);
+  --shadow-xl: 0 12px 32px -8px oklch(0 0 0 / 0.14), 0 4px 8px -4px oklch(0 0 0 / 0.06);
+  --shadow-2xl: 0 24px 48px -12px oklch(0 0 0 / 0.2);
   --tracking-normal: 0em;
   --spacing: 0.25rem;
 
-  /* ── Additions ────────────────────────────────────────────────────────
-   * Everything above is the imported palette, unchanged. Everything below
-   * exists because a mail-delivery console needs vocabulary that a general
-   * shadcn theme does not carry. Same authoring style, same oklch space.
-   */
+  /* Text: four levels, darkest to faintest. */
+  --text-title: oklch(0.21 0.006 270);
+  --text-body: oklch(0.33 0.006 270);
+  --text-secondary: oklch(0.48 0.008 270);
+  --text-hint: oklch(0.60 0.008 270);
 
-  /*
-   * Text hierarchy.
-   *
-   * The palette ships two levels — `foreground` and `muted-foreground`. A
-   * deliveries row carries five kinds of text at once (recipient, status,
-   * message id, timestamp, size unit) and with two levels they arrive as one
-   * undifferentiated block, which is the single biggest reason a dense table
-   * reads as unfinished. These interpolate between the two that already exist,
-   * on the same hue, so nothing here introduces a new colour.
-   */
-  --text-title: oklch(0.1801 0.0191 255.7673);
-  --text-body: oklch(0.3200 0.0180 256.5000);
-  --text-secondary: oklch(0.4789 0.0204 256.3497);
-  --text-hint: oklch(0.6100 0.0150 256.0000);
+  --success: oklch(0.56 0.12 155);
+  --success-bg: oklch(0.56 0.12 155 / 0.09);
+  --success-border: oklch(0.56 0.12 155 / 0.22);
+  --warning: oklch(0.60 0.13 65);
+  --warning-bg: oklch(0.70 0.14 75 / 0.12);
+  --warning-border: oklch(0.65 0.13 70 / 0.28);
+  --info: oklch(0.55 0.15 276);
+  --info-bg: oklch(0.55 0.15 276 / 0.08);
+  --info-border: oklch(0.55 0.15 276 / 0.22);
+  --danger: oklch(0.56 0.19 25);
+  --danger-bg: oklch(0.58 0.19 25 / 0.08);
+  --danger-border: oklch(0.58 0.19 25 / 0.22);
+  --neutral: oklch(0.48 0.008 270);
+  --neutral-bg: oklch(0.21 0.006 270 / 0.05);
+  --neutral-border: oklch(0.21 0.006 270 / 0.12);
 
-  /*
-   * Delivery status.
-   *
-   * `destructive` alone cannot express a delivery lifecycle: `bounced` and
-   * `deferred` are both "not delivered" but one is over and one is still
-   * running, and a table that paints them the same colour is actively
-   * misleading. Three tokens each, following the badge recipe that survives
-   * both themes: solid foreground, 10% fill, 20% border.
-   *
-   * `info` reuses the palette's own primary hue rather than inventing a
-   * seventh colour — an informational badge and a primary button being the
-   * same blue is correct, they are the same level of emphasis.
-   */
-  --success: oklch(0.5800 0.1300 158.0000);
-  --success-bg: oklch(0.5800 0.1300 158.0000 / 0.10);
-  --success-border: oklch(0.5800 0.1300 158.0000 / 0.20);
-  --warning: oklch(0.6300 0.1400 65.0000);
-  --warning-bg: oklch(0.6300 0.1400 65.0000 / 0.10);
-  --warning-border: oklch(0.6300 0.1400 65.0000 / 0.20);
-  --info: oklch(0.6007 0.1903 257.9419);
-  --info-bg: oklch(0.6007 0.1903 257.9419 / 0.10);
-  --info-border: oklch(0.6007 0.1903 257.9419 / 0.20);
-  --danger: oklch(0.6207 0.2203 24.8903);
-  --danger-bg: oklch(0.6207 0.2203 24.8903 / 0.10);
-  --danger-border: oklch(0.6207 0.2203 24.8903 / 0.20);
-  --neutral: oklch(0.4789 0.0204 256.3497);
-  --neutral-bg: oklch(0.4789 0.0204 256.3497 / 0.08);
-  --neutral-border: oklch(0.4789 0.0204 256.3497 / 0.16);
-
-  /*
-   * Neutral interaction fills.
-   *
-   * Hover and selection are structural, not thematic, so they are drawn with
-   * the foreground colour at low alpha rather than with `accent`. Tinting every
-   * hover with the brand colour is what makes a brand colour stop meaning
-   * anything; here it is reserved for the primary button, the active nav item
-   * and links.
-   */
-  --hover: oklch(0.1801 0.0191 255.7673 / 0.04);
-  --selected: oklch(0.1801 0.0191 255.7673 / 0.07);
-
-  /*
-   * A tighter radius for dense controls.
-   *
-   * `--radius` is 1.5rem, which is right for cards and deliberately soft. On a
-   * 32px-tall table control the derived `--radius-md` (22px) is past a pill and
-   * reads as a mistake, so rows, inputs, badges and table chrome use this
-   * instead. One exception, declared in one place, rather than each dense
-   * component inventing its own.
-   */
-  --radius-control: 0.625rem;
+  /* Hover and selection: the text colour at low alpha, never a brand tint. */
+  --hover: oklch(0.21 0.006 270 / 0.045);
+  --scrollbar: oklch(0.21 0.006 270 / 0.18);
+  --selected: oklch(0.21 0.006 270 / 0.075);
 }
 
 .dark {
-  --background: oklch(0.1492 0.0093 263.9667);
-  --foreground: oklch(0.9602 0.0034 247.8587);
-  --card: oklch(0.1993 0.0111 260.6610);
-  --card-foreground: oklch(0.9602 0.0034 247.8587);
-  --popover: oklch(0.2298 0.0107 260.6838);
-  --popover-foreground: oklch(0.9602 0.0034 247.8587);
-  --primary: oklch(0.6496 0.1885 257.7207);
-  --primary-foreground: oklch(0.1205 0.0097 252.8876);
-  --secondary: oklch(0.2411 0.0097 248.2290);
-  --secondary-foreground: oklch(0.9008 0.0105 247.9427);
-  --muted: oklch(0.2207 0.0091 255.6084);
-  --muted-foreground: oklch(0.6806 0.0194 245.5027);
-  --accent: oklch(0.2804 0.0598 257.7090);
-  --accent-foreground: oklch(0.8435 0.0803 251.0277);
-  --destructive: oklch(0.6789 0.2096 21.9475);
-  --destructive-foreground: oklch(1.0000 0 0);
-  --border: oklch(0.2800 0.0102 260.7048);
-  --input: oklch(0.2800 0.0102 260.7048);
-  --ring: oklch(0.6496 0.1885 257.7207);
-  --chart-1: oklch(0.6496 0.1885 257.7207);
-  --chart-2: oklch(0.6943 0.1346 171.9868);
-  --chart-3: oklch(0.6203 0.1997 300.1454);
-  --chart-4: oklch(0.7171 0.1878 45.3388);
-  --chart-5: oklch(0.6604 0.2297 5.1368);
-  --sidebar: oklch(0.1808 0.0095 255.6419);
-  --sidebar-foreground: oklch(0.9602 0.0034 247.8587);
-  --sidebar-primary: oklch(0.6496 0.1885 257.7207);
-  --sidebar-primary-foreground: oklch(0.1205 0.0097 252.8876);
-  --sidebar-accent: oklch(0.2804 0.0598 257.7090);
-  --sidebar-accent-foreground: oklch(0.8435 0.0803 251.0277);
-  --sidebar-border: oklch(0.2594 0.0104 260.6979);
-  --sidebar-ring: oklch(0.6496 0.1885 257.7207);
+  --background: oklch(0.165 0.004 270);
+  --foreground: oklch(0.96 0.003 270);
+  --card: oklch(0.195 0.004 270);
+  --card-foreground: oklch(0.96 0.003 270);
+  --popover: oklch(0.225 0.005 270);
+  --popover-foreground: oklch(0.96 0.003 270);
+  --primary: oklch(0.62 0.14 276);
+  --primary-foreground: oklch(1 0 0);
+  --secondary: oklch(0.245 0.005 270);
+  --secondary-foreground: oklch(0.92 0.003 270);
+  --muted: oklch(0.23 0.005 270);
+  --muted-foreground: oklch(0.68 0.008 270);
+  --accent: oklch(0.25 0.005 270);
+  --accent-foreground: oklch(0.96 0.003 270);
+  --destructive: oklch(0.66 0.18 22);
+  --destructive-foreground: oklch(1 0 0);
+  --border: oklch(0.27 0.005 270);
+  --input: oklch(0.30 0.006 270);
+  --ring: oklch(0.66 0.13 276);
+  --chart-1: oklch(0.66 0.13 276);
+  --chart-2: oklch(0.70 0.12 171);
+  --chart-3: oklch(0.66 0.16 300);
+  --chart-4: oklch(0.75 0.15 60);
+  --chart-5: oklch(0.68 0.19 15);
+  --sidebar: oklch(0.15 0.004 270);
+  --sidebar-foreground: oklch(0.96 0.003 270);
+  --sidebar-primary: oklch(0.62 0.14 276);
+  --sidebar-primary-foreground: oklch(1 0 0);
+  --sidebar-accent: oklch(0.23 0.005 270);
+  --sidebar-accent-foreground: oklch(0.96 0.003 270);
+  --sidebar-border: oklch(0.235 0.005 270);
+  --sidebar-ring: oklch(0.66 0.13 276);
 
-  --shadow-x: 0px;
-  --shadow-y: 4px;
-  --shadow-blur: 40px;
-  --shadow-spread: 0px;
-  --shadow-opacity: 0.45;
-  --shadow-color: #000000;
-  --shadow-2xs: 0px 4px 40px 0px hsl(0 0% 0% / 0.23);
-  --shadow-xs: 0px 4px 40px 0px hsl(0 0% 0% / 0.23);
-  --shadow-sm: 0px 4px 40px 0px hsl(0 0% 0% / 0.45), 0px 1px 2px -1px hsl(0 0% 0% / 0.45);
-  --shadow: 0px 4px 40px 0px hsl(0 0% 0% / 0.45), 0px 1px 2px -1px hsl(0 0% 0% / 0.45);
-  --shadow-md: 0px 4px 40px 0px hsl(0 0% 0% / 0.45), 0px 2px 4px -1px hsl(0 0% 0% / 0.45);
-  --shadow-lg: 0px 4px 40px 0px hsl(0 0% 0% / 0.45), 0px 4px 6px -1px hsl(0 0% 0% / 0.45);
-  --shadow-xl: 0px 4px 40px 0px hsl(0 0% 0% / 0.45), 0px 8px 10px -1px hsl(0 0% 0% / 0.45);
-  --shadow-2xl: 0px 4px 40px 0px hsl(0 0% 0% / 1.13);
+  --shadow-2xs: 0 1px 1px 0 oklch(0 0 0 / 0.2);
+  --shadow-xs: 0 1px 2px 0 oklch(0 0 0 / 0.25);
+  --shadow-sm: 0 1px 2px 0 oklch(0 0 0 / 0.3);
+  --shadow: 0 1px 3px 0 oklch(0 0 0 / 0.35);
+  --shadow-md: 0 4px 12px -2px oklch(0 0 0 / 0.45), 0 0 0 1px oklch(1 0 0 / 0.04);
+  --shadow-lg: 0 12px 32px -8px oklch(0 0 0 / 0.55), 0 0 0 1px oklch(1 0 0 / 0.05);
+  --shadow-xl: 0 12px 32px -8px oklch(0 0 0 / 0.55), 0 0 0 1px oklch(1 0 0 / 0.05);
+  --shadow-2xl: 0 24px 48px -12px oklch(0 0 0 / 0.6);
 
-  --text-title: oklch(0.9602 0.0034 247.8587);
-  --text-body: oklch(0.8400 0.0110 247.0000);
-  --text-secondary: oklch(0.6806 0.0194 245.5027);
-  --text-hint: oklch(0.5400 0.0160 250.0000);
+  --text-title: oklch(0.96 0.003 270);
+  --text-body: oklch(0.86 0.004 270);
+  --text-secondary: oklch(0.70 0.006 270);
+  --text-hint: oklch(0.55 0.006 270);
 
-  /*
-   * Status foregrounds lift and desaturate against a near-black page. Carried
-   * over unchanged, they read as neon rather than as colour — the fill and
-   * border percentages hold, only the text hue moves.
-   */
-  --success: oklch(0.7600 0.1500 158.0000);
-  --success-bg: oklch(0.7600 0.1500 158.0000 / 0.12);
-  --success-border: oklch(0.7600 0.1500 158.0000 / 0.22);
-  --warning: oklch(0.8000 0.1400 75.0000);
-  --warning-bg: oklch(0.8000 0.1400 75.0000 / 0.12);
-  --warning-border: oklch(0.8000 0.1400 75.0000 / 0.22);
-  --info: oklch(0.6496 0.1885 257.7207);
-  --info-bg: oklch(0.6496 0.1885 257.7207 / 0.14);
-  --info-border: oklch(0.6496 0.1885 257.7207 / 0.24);
-  --danger: oklch(0.6789 0.2096 21.9475);
-  --danger-bg: oklch(0.6789 0.2096 21.9475 / 0.14);
-  --danger-border: oklch(0.6789 0.2096 21.9475 / 0.24);
-  --neutral: oklch(0.6806 0.0194 245.5027);
-  --neutral-bg: oklch(0.9602 0.0034 247.8587 / 0.07);
-  --neutral-border: oklch(0.9602 0.0034 247.8587 / 0.14);
+  /* State foregrounds lift against the dark canvas; fills stay faint. */
+  --success: oklch(0.74 0.13 155);
+  --success-bg: oklch(0.74 0.13 155 / 0.12);
+  --success-border: oklch(0.74 0.13 155 / 0.24);
+  --warning: oklch(0.80 0.13 75);
+  --warning-bg: oklch(0.80 0.13 75 / 0.12);
+  --warning-border: oklch(0.80 0.13 75 / 0.24);
+  --info: oklch(0.72 0.12 276);
+  --info-bg: oklch(0.72 0.12 276 / 0.13);
+  --info-border: oklch(0.72 0.12 276 / 0.26);
+  --danger: oklch(0.70 0.17 22);
+  --danger-bg: oklch(0.70 0.17 22 / 0.13);
+  --danger-border: oklch(0.70 0.17 22 / 0.26);
+  --neutral: oklch(0.70 0.006 270);
+  --neutral-bg: oklch(0.96 0.003 270 / 0.06);
+  --neutral-border: oklch(0.96 0.003 270 / 0.13);
 
-  --hover: oklch(0.9602 0.0034 247.8587 / 0.05);
-  --selected: oklch(0.9602 0.0034 247.8587 / 0.09);
+  --hover: oklch(0.96 0.003 270 / 0.05);
+  --scrollbar: oklch(0.96 0.003 270 / 0.2);
+  --selected: oklch(0.96 0.003 270 / 0.085);
 }
 
 @theme inline {
@@ -277,11 +219,27 @@
   --font-mono: var(--font-mono);
   --font-serif: var(--font-serif);
 
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
+  --radius-sm: 0.25rem;
+  --radius-md: 0.375rem;
+  --radius-lg: 0.5rem;
+  --radius-xl: var(--radius);
+  --radius-2xl: var(--radius);
   --radius-control: var(--radius-control);
+
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: 1rem;
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1.125rem;
+  --text-sm: 0.8125rem;
+  --text-sm--line-height: 1.25rem;
+  --text-base: 0.875rem;
+  --text-base--line-height: 1.375rem;
+  --text-lg: 1rem;
+  --text-lg--line-height: 1.5rem;
+  --text-xl: 1.25rem;
+  --text-xl--line-height: 1.75rem;
+  --text-2xl: 1.5rem;
+  --text-2xl--line-height: 2rem;
 
   --shadow-2xs: var(--shadow-2xs);
   --shadow-xs: var(--shadow-xs);
@@ -299,7 +257,7 @@
   }
 
   body {
-    @apply bg-background text-body font-sans antialiased;
+    @apply bg-background text-sm text-body font-sans antialiased;
   }
 
   code,
@@ -308,12 +266,58 @@
   pre {
     @apply font-mono;
   }
+
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  summary,
+  select {
+    cursor: pointer;
+  }
+
+  ::selection {
+    background-color: color-mix(in oklch, var(--primary) 22%, transparent);
+  }
+
+  /* Scrollbars: thin everywhere; inner panels reveal theirs only on hover. */
+  html {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar) transparent;
+  }
+
+  body * {
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+  }
+
+  body *:hover {
+    scrollbar-color: var(--scrollbar) transparent;
+  }
+
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    border: 2px solid transparent;
+    border-radius: 9999px;
+    background-clip: padding-box;
+    background-color: transparent;
+  }
+
+  html::-webkit-scrollbar-thumb,
+  :hover::-webkit-scrollbar-thumb {
+    background-color: var(--scrollbar);
+  }
 }
 
 /*
- * Motion's provider handles JavaScript-driven icon transforms. This handles
- * CSS transitions, loading indicators and the live-status ping so the same
- * operating-system preference applies to every source of motion.
+ * CSS transitions, loading indicators and the live-status ping all follow the
+ * operating system's reduced-motion preference.
  */
 @media (prefers-reduced-motion: reduce) {
   *,
