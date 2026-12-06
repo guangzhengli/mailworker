@@ -1,4 +1,5 @@
 import { Ulid } from "@mailworker/core";
+import { agentNames } from "@web/app/actors.server";
 import { can, page } from "@web/app/auth";
 import { Button } from "@web/app/components/ui/button";
 import {
@@ -16,9 +17,10 @@ import {
   TableRow,
 } from "@web/app/components/ui/table";
 import { BUCKET_LABEL, BUCKETS, isBucket, statusesIn } from "@web/app/deliveries";
-import { localeFromMatches, translate, useT } from "@web/app/i18n";
+import { localeFromMatches, translator } from "@web/app/i18n";
+import { cn } from "@web/app/lib/utils";
 import {
-  Addresses,
+  COLUMN,
   Empty,
   FilterTab,
   FilterTabs,
@@ -34,14 +36,15 @@ import {
 } from "@web/app/ui";
 import { ChevronsUpDownIcon, PenLineIcon, SendIcon } from "lucide-react";
 import { Link } from "react-router";
-import type { Route } from "./+types/sent";
+import { useTranslations } from "use-intl";
+import type { Route } from "./+types/deliveries";
 
 export const meta: Route.MetaFunction = ({ matches }) => [
-  { title: translate(localeFromMatches(matches), "sent.pageTitle") },
+  { title: translator(localeFromMatches(matches))("sent.pageTitle") },
 ];
 
 export async function loader({ context, request }: Route.LoaderArgs) {
-  return await page(context, request, async ({ caller, services }) => {
+  return await page(context, request, async ({ caller, services, container }) => {
     const url = new URL(request.url);
     const raw = url.searchParams.get("bucket");
     const bucket = isBucket(raw) ? raw : null;
@@ -56,31 +59,14 @@ export async function loader({ context, request }: Route.LoaderArgs) {
       ...(cursor === null ? {} : { cursor: Ulid.parse(cursor) }),
     });
 
-    /**
-     * Who sent it, by name.
-     *
-     * The old column was a two-value tag — `console` or `agent` — which spent a
-     * whole column to repeat what the filter tabs already say. Which agent is the
-     * question this product is for, and it is also the filter you reach for when
-     * one of them starts bouncing. Listing identities needs `admin`, so a scoped
-     * credential falls back to the tag it always had.
-     */
     const identities = can(caller, "admin")
       ? (await services.identity.listIdentities(caller)).map((identity) => ({
           id: identity.id,
           name: identity.name,
         }))
       : [];
-    const nameOf = new Map(identities.map((identity) => [identity.id, identity.name]));
+    const nameOf = await agentNames(container, caller);
 
-    /**
-     * The subject and sender, which are in the payload blob rather than on the
-     * row. Recipients are not: the envelope list is on the delivery itself, so
-     * the To column survives a payload the retention sweep has already taken.
-     *
-     * One read per row is the cost of showing what a person uses to recognise a
-     * message. R2 reads are parallel and the page is 25 rows.
-     */
     const rows = await Promise.all(
       listed.items.map(async (delivery) => {
         const preview = await services.delivery.preview(caller, delivery.id).catch(() => null);
@@ -112,17 +98,22 @@ export async function loader({ context, request }: Route.LoaderArgs) {
 
 export default function Sent({ loaderData }: Route.ComponentProps) {
   const { rows, cursor, bucket, agent, q, identities } = loaderData;
-  const { t, rich } = useT();
+  const t = useTranslations();
 
   /** Every control on this page narrows the same list, so each keeps the others. */
   const to = (changes: Record<string, string | null>) => {
     const params = new URLSearchParams();
-    const merged: Record<string, string | null> = { bucket, agent, q, ...changes };
+    const merged: Record<string, string | null> = {
+      bucket,
+      agent,
+      q,
+      ...changes,
+    };
     for (const [key, value] of Object.entries(merged)) {
       if (value !== null && value !== "") params.set(key, value);
     }
     const query = params.toString();
-    return query === "" ? "/sent" : `/sent?${query}`;
+    return query === "" ? "/deliveries" : `/deliveries?${query}`;
   };
 
   const activeAgent = identities.find((identity) => identity.id === agent) ?? null;
@@ -139,19 +130,6 @@ export default function Sent({ loaderData }: Route.ComponentProps) {
       </PageHeader>
 
       <Toolbar>
-        <SearchForm
-          action="/sent"
-          value={q}
-          placeholder={t("sent.searchPlaceholder")}
-          label={t("sent.searchLabel")}
-          keep={{ bucket, agent }}
-        />
-      </Toolbar>
-
-      <Toolbar>
-        {/* Four buckets, not ten wire statuses. The status is still on every row —
-            it is what you grep for — but choosing what to look at should not
-            require knowing the state machine. */}
         <FilterTabs>
           <FilterTab to={to({ bucket: null, cursor: null })} active={bucket === null}>
             {t("sent.bucket.all")}
@@ -167,31 +145,40 @@ export default function Sent({ loaderData }: Route.ComponentProps) {
           ))}
         </FilterTabs>
 
-        {identities.length > 0 && (
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <Button variant="outline" size="sm" className="ml-auto">
-                  {activeAgent === null ? t("sent.allAgents") : activeAgent.name}
-                  <ChevronsUpDownIcon className="text-hint" />
-                </Button>
-              }
-            />
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem render={<Link to={to({ agent: null, cursor: null })} />}>
-                {t("sent.allAgents")}
-              </DropdownMenuItem>
-              {identities.map((identity) => (
-                <DropdownMenuItem
-                  key={identity.id}
-                  render={<Link to={to({ agent: identity.id, cursor: null })} />}
-                >
-                  {identity.name}
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          <SearchForm
+            action="/deliveries"
+            value={q}
+            placeholder={t("sent.searchPlaceholder")}
+            label={t("sent.searchLabel")}
+            keep={{ bucket, agent }}
+          />
+          {identities.length > 0 && (
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button variant="outline" size="sm">
+                    {activeAgent === null ? t("sent.allAgents") : activeAgent.name}
+                    <ChevronsUpDownIcon className="text-hint" />
+                  </Button>
+                }
+              />
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem render={<Link to={to({ agent: null, cursor: null })} />}>
+                  {t("sent.allAgents")}
                 </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        )}
+                {identities.map((identity) => (
+                  <DropdownMenuItem
+                    key={identity.id}
+                    render={<Link to={to({ agent: identity.id, cursor: null })} />}
+                  >
+                    {identity.name}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
+        </div>
       </Toolbar>
 
       <ListCard>
@@ -204,39 +191,36 @@ export default function Sent({ loaderData }: Route.ComponentProps) {
                   {t("sent.compose")}
                 </Button>
               ) : (
-                <Button render={<Link to="/sent" />} size="sm" variant="ghost">
+                <Button render={<Link to="/deliveries" />} size="sm" variant="ghost">
                   {t("sent.clearFilters")}
                 </Button>
               )
             }
           >
             {q !== ""
-              ? rich("sent.noMatch", { query: <Mono>{q}</Mono> })
+              ? t.rich("sent.noMatch", { query: q, mono: (chunks) => <Mono>{chunks}</Mono> })
               : bucket === null && agent === null
                 ? t("sent.emptyAll")
                 : t("sent.emptyBucket")}
           </Empty>
         ) : (
-          <Table className="table-fixed min-w-4xl">
-            {/* `min-w-` rather than letting six columns crush: below it the
-                wrapper's `overflow-x-auto` scrolls, which keeps every address
-                readable instead of ellipsing all of them at once. */}
+          <Table>
             <TableHeader>
               <TableRow>
-                <TableHead className="w-[22%]">{t("field.subject")}</TableHead>
-                <TableHead className="w-[20%]">{t("field.from")}</TableHead>
-                <TableHead className="w-[20%]">{t("field.to")}</TableHead>
-                <TableHead className="w-[13%]">{t("field.result")}</TableHead>
-                <TableHead className="w-[14%]">{t("field.agent")}</TableHead>
-                <TableHead className="w-[11%] text-right">{t("field.created")}</TableHead>
+                <TableHead className={COLUMN.primary}>{t("field.subject")}</TableHead>
+                <TableHead className={COLUMN.fit}>{t("field.result")}</TableHead>
+                <TableHead className={COLUMN.fit}>{t("field.agent")}</TableHead>
+                <TableHead className={cn(COLUMN.fit, "text-right")}>
+                  {t("field.created")}
+                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {rows.map((row) => (
                 <TableRow key={row.id}>
-                  <TableCell>
+                  <TableCell className={COLUMN.primary}>
                     <PrimaryCell
-                      to={`/sent/${row.id}`}
+                      to={`/deliveries/${row.id}`}
                       strong
                       title={
                         row.subject === null || row.subject === "" ? (
@@ -245,43 +229,24 @@ export default function Sent({ loaderData }: Route.ComponentProps) {
                           row.subject
                         )
                       }
+                      secondary={t("sent.toRecipients", {
+                        recipients: row.recipients.join(", "),
+                      })}
                     />
                   </TableCell>
-                  <TableCell className="overflow-hidden">
-                    {row.from === null ? (
-                      <span className="text-hint">{t("common.dash")}</span>
-                    ) : (
-                      <Addresses
-                        header={row.from}
-                        bare
-                        className="flex flex-nowrap text-secondary-text"
-                      />
-                    )}
-                  </TableCell>
-                  <TableCell className="overflow-hidden">
-                    <Addresses
-                      header={row.recipients.join(", ")}
-                      bare
-                      className="flex flex-nowrap text-secondary-text"
-                    />
-                  </TableCell>
-                  <TableCell>
+                  <TableCell className={COLUMN.fit}>
                     <StatusTag status={row.status} />
                   </TableCell>
-                  <TableCell className="overflow-hidden truncate">
+                  <TableCell className={COLUMN.fit}>
                     {row.agent !== null ? (
                       <Mono className="text-secondary-text">{row.agent}</Mono>
                     ) : row.source === "console" ? (
-                      <Mono className="text-secondary-text">console</Mono>
+                      <span className="text-sm text-secondary-text">{t("sent.byConsole")}</span>
                     ) : (
-                      <span className="text-[13px] text-hint">{t("sent.byAgent")}</span>
+                      <span className="text-sm text-hint">{t("sent.byAgent")}</span>
                     )}
                   </TableCell>
-                  <TableCell className="text-right">
-                    {/* Relative, not the absolute UTC stamp the detail pages use:
-                        a listing is scanned, and "3d ago" is read at a glance
-                        where an ISO date has to be subtracted. The exact instant
-                        is one hover away, in the title. */}
+                  <TableCell className={cn(COLUMN.fit, "text-right")}>
                     <Relative value={row.createdAt} />
                   </TableCell>
                 </TableRow>

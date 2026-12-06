@@ -1,5 +1,6 @@
 import type { DeliveryStatus } from "@mailworker/core";
 import type { MessageKey } from "@web/app/i18n";
+import { useTranslations } from "use-intl";
 
 export type Bucket = "waiting" | "moving" | "problem" | "done";
 
@@ -50,4 +51,17 @@ export function nextStepFor(
   status: DeliveryStatus,
 ): (typeof NEXT_STEP)[keyof typeof NEXT_STEP] | null {
   return status in NEXT_STEP ? NEXT_STEP[status as keyof typeof NEXT_STEP] : null;
+}
+
+const REQUIRES_APPROVAL =
+  /^(?:Identity|Agent) "(.+)" requires human approval for every send\.$/;
+
+/** The policy's English reason for a hold, in the reader's language when we recognise it. */
+export function useHeldReason(): (text: string | null) => string | null {
+  const t = useTranslations();
+  return (text) => {
+    if (text === null) return null;
+    const match = REQUIRES_APPROVAL.exec(text);
+    return match === null ? text : t("held.requiresApproval", { agent: match[1] ?? "" });
+  };
 }

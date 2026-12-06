@@ -1,5 +1,7 @@
-import { Ulid } from "@mailworker/core";
-import { can, page } from "@web/app/auth";
+import { type DeliveryEventType, Ulid } from "@mailworker/core";
+import { agentNames, describeActor } from "@web/app/actors.server";
+import { page } from "@web/app/auth";
+import { capabilitiesOf } from "@web/app/capabilities";
 import { BodyViewer } from "@web/app/components/body-viewer";
 import {
   AlertDialog,
@@ -14,52 +16,73 @@ import {
 } from "@web/app/components/ui/alert-dialog";
 import { Button } from "@web/app/components/ui/button";
 import { Card, CardContent } from "@web/app/components/ui/card";
-import { nextStepFor } from "@web/app/deliveries";
-import { localeFromMatches, translate, useT } from "@web/app/i18n";
+import { bucketOf, nextStepFor, useHeldReason } from "@web/app/deliveries";
+import { deliveryHistory } from "@web/app/delivery-history";
+import { localeFromMatches, type MessageKey, translator } from "@web/app/i18n";
+import { localeFromRequest } from "@web/app/i18n/locale.server";
 import {
-  AttachmentList,
-  Callout,
   CopyButton,
   Disclosure,
-  Empty,
+  deliveryTone,
   Fact,
   Facts,
-  KeyFact,
-  KeyFacts,
   ListCard,
   Mono,
   PageHeader,
   SectionTitle,
+  StatusBanner,
   StatusTag,
   Timeline,
+  type TimelineStep,
+  useActorLabel,
   When,
 } from "@web/app/ui";
-import { ClockIcon, TriangleAlertIcon } from "lucide-react";
+import { ClockIcon, ShieldIcon, TriangleAlertIcon } from "lucide-react";
 import { useEffect } from "react";
-import { Form, useLocation, useNavigate } from "react-router";
+import { Form, Link, useLocation, useNavigate } from "react-router";
 import { toast } from "sonner";
+import { useTranslations } from "use-intl";
 import type { Route } from "./+types/delivery";
 
 export async function loader({ context, request, params }: Route.LoaderArgs) {
-  return await page(context, request, async ({ caller, services }) => {
+  return await page(context, request, async ({ caller, services, container }) => {
     const id = Ulid.parse(params.id);
     const { delivery, events } = await services.delivery.timeline(caller, id);
 
     const preview = await services.delivery.preview(caller, id).catch(() => null);
+    const sentCopy =
+      delivery.messageId === null
+        ? null
+        : await services.mailbox.getMessage(caller, delivery.messageId).catch(() => null);
+    const history = deliveryHistory(delivery, events, sentCopy?.sentAt ?? null);
+    const subjects = new Set(
+      history.flatMap((step) =>
+        (step.kind === "approved" || step.kind === "rejected") && step.by !== null
+          ? [step.by]
+          : [],
+      ),
+    );
+    const actors = Object.fromEntries(
+      await Promise.all(
+        [...subjects].map(
+          async (subject) =>
+            [subject, await describeActor(container, caller, subject)] as const,
+        ),
+      ),
+    );
 
     const agent =
-      delivery.identityId === null || !can(caller, "admin")
+      delivery.identityId === null
         ? null
-        : ((await services.identity.listIdentities(caller)).find(
-            (identity) => identity.id === delivery.identityId,
-          )?.name ?? null);
+        : ((await agentNames(container, caller)).get(delivery.identityId) ?? null);
 
     return {
       delivery,
-      events,
+      history,
+      actors,
       agent,
       mode: caller.mode,
-      mayApprove: can(caller, "message:approve"),
+      mayApprove: capabilitiesOf(caller).mayApprove,
       preview:
         preview === null
           ? null
@@ -79,23 +102,57 @@ export async function loader({ context, request, params }: Route.LoaderArgs) {
 
 export const meta: Route.MetaFunction = ({ matches }) => [
   {
-    title: translate(localeFromMatches(matches), "delivery.pageTitle"),
+    title: translator(localeFromMatches(matches))("delivery.pageTitle"),
   },
 ];
 
 export async function action({ context, request, params }: Route.ActionArgs) {
   return await page(context, request, async ({ caller, services }) => {
-    await services.delivery.approve(caller, Ulid.parse(params.id));
-    return { approved: true };
+    const id = Ulid.parse(params.id);
+    const form = await request.formData();
+    const intent = form.get("intent");
+    if (intent === "reject") {
+      const reason = translator(localeFromRequest(request))("approvals.rejectReason");
+      await services.delivery.reject(caller, id, reason);
+      return { done: "rejected" as const };
+    }
+    await services.delivery.approve(caller, id);
+    return { done: "approved" as const };
   });
 }
 
-export default function DeliveryPage({ loaderData, params }: Route.ComponentProps) {
-  const { delivery, events, agent, mayApprove, preview } = loaderData;
-  const { t } = useT();
-  const nextStep = nextStepFor(delivery.status);
+const EVENT_LABEL = {
+  delivered: "status.delivered",
+  deferred: "status.deferred",
+  bounced: "status.bounced",
+  complained: "status.complained",
+  failed: "status.failed",
+  rejected: "status.rejected",
+} as const satisfies Record<DeliveryEventType, MessageKey>;
+
+const WAITING_LABEL = {
+  approval: "history.waitingApproval",
+  send: "history.waitingSend",
+  result: "history.waitingResult",
+} as const satisfies Record<string, MessageKey>;
+
+export default function DeliveryPage({ loaderData, actionData, params }: Route.ComponentProps) {
+  const { delivery, history, actors, agent, mayApprove, preview, mode } = loaderData;
+  const actorLabel = useActorLabel();
+  const heldReason = useHeldReason();
+  const who = (subject: string | null) => {
+    const actor = subject === null ? undefined : actors[subject];
+    return actor === undefined ? null : actorLabel(actor);
+  };
+  const t = useTranslations();
   const location = useLocation();
   const navigate = useNavigate();
+  const pending = delivery.status === "pending_approval";
+  const nextStep = nextStepFor(delivery.status);
+  const problem = pending ? null : (delivery.rejectReason ?? delivery.lastError);
+  const recipients = delivery.recipients.join(", ");
+  const rejectedByReviewer = delivery.status === "rejected" && delivery.rejectReason !== null;
+  const isIssue = bucketOf(delivery.status) === "problem";
 
   useEffect(() => {
     const search = new URLSearchParams(location.search);
@@ -112,181 +169,258 @@ export default function DeliveryPage({ loaderData, params }: Route.ComponentProp
     );
   }, [location.pathname, location.search, navigate, t]);
 
+  useEffect(() => {
+    if (actionData?.done === "approved") toast.success(t("approvals.approved"));
+    if (actionData?.done === "rejected") toast.success(t("approvals.rejected"));
+  }, [actionData, t]);
+
+  const sender =
+    agent !== null
+      ? agent
+      : delivery.source === "console"
+        ? t("sent.byConsole")
+        : t("sent.byAgent");
+
+  const steps: TimelineStep[] = history.map((step, index) => {
+    const id = `${index}:${step.kind}`;
+    switch (step.kind) {
+      case "created":
+        return {
+          id,
+          tone: "neutral",
+          at: step.at,
+          title: t("history.created", { actor: sender }),
+        };
+      case "held":
+        return {
+          id,
+          tone: "warning",
+          at: step.at,
+          title: t("history.held"),
+          ...(step.reason === null ? {} : { detail: heldReason(step.reason) }),
+        };
+      case "approved":
+        return {
+          id,
+          tone: "success",
+          at: step.at,
+          title:
+            who(step.by) === null
+              ? t("history.approvedUnknown")
+              : t("history.approved", { actor: who(step.by) ?? "" }),
+        };
+      case "rejected":
+        return {
+          id,
+          tone: "danger",
+          at: step.at,
+          title:
+            who(step.by) === null
+              ? t("history.rejected")
+              : t("history.rejectedBy", { actor: who(step.by) ?? "" }),
+          detail: step.reason,
+        };
+      case "submitted":
+        return { id, tone: "info", at: step.at, title: t("history.submitted") };
+      case "failed":
+        return {
+          id,
+          tone: "danger",
+          at: step.at,
+          title: history.some((one) => one.kind === "submitted")
+            ? t("status.failed")
+            : t("history.failed"),
+          ...(step.reason === null ? {} : { detail: step.reason }),
+        };
+      case "event": {
+        const { event } = step;
+        const detail =
+          event.recipient === null && event.smtpResponse === null ? undefined : (
+            <>
+              {event.recipient !== null && <Mono>{event.recipient} </Mono>}
+              {event.smtpCode !== null && <>[{event.smtpCode}] </>}
+              {event.smtpResponse}
+            </>
+          );
+        return {
+          id,
+          tone: deliveryTone(event.type),
+          at: step.at,
+          title:
+            event.type in EVENT_LABEL
+              ? t(EVENT_LABEL[event.type as DeliveryEventType])
+              : event.type,
+          ...(detail === undefined ? {} : { detail }),
+        };
+      }
+      default:
+        return {
+          id,
+          tone: "neutral",
+          at: null,
+          pending: true,
+          title: t(WAITING_LABEL[step.for]),
+        };
+    }
+  });
+
+  const message =
+    preview === null ? null : (
+      <Card className="gap-0 overflow-hidden py-0">
+        <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 border-b border-border px-5 py-3.5 text-sm">
+          <HeaderRow label={t("field.from")} value={preview.from} />
+          <HeaderRow label={t("compose.to")} value={preview.to.join(", ")} />
+          {preview.cc.length > 0 && (
+            <HeaderRow label={t("compose.cc")} value={preview.cc.join(", ")} />
+          )}
+          {preview.bcc.length > 0 && (
+            <HeaderRow label={t("compose.bcc")} value={preview.bcc.join(", ")} />
+          )}
+        </dl>
+        <BodyViewer
+          src={`/deliveries/${params.id}/body`}
+          hasHtml={preview.hasHtml}
+          text={preview.text}
+        />
+      </Card>
+    );
+
   return (
     <>
-      {/*
-        The subject is the title. It used to be the status tag, with the subject
-        demoted into the description — which made every one of these pages open
-        on the same six words and left the reader to work out which message they
-        had clicked.
-      */}
       <PageHeader
-        back={{ to: "/sent", label: t("delivery.all") }}
+        back={
+          pending && loaderData.mayApprove
+            ? { to: "/approvals", label: t("nav.approvals") }
+            : { to: "/deliveries", label: t("delivery.all") }
+        }
         title={
-          preview === null || preview.subject === "" ? (
-            <span className="text-hint italic">{t("common.noSubject")}</span>
-          ) : (
-            preview.subject
-          )
+          <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            {preview === null || preview.subject === "" ? (
+              <span className="text-hint italic">{t("common.noSubject")}</span>
+            ) : (
+              preview.subject
+            )}
+            <StatusTag status={delivery.status} />
+          </span>
+        }
+        description={
+          <>
+            <span className="text-body">{sender}</span>
+            <span className="text-hint"> · </span>
+            <When value={delivery.createdAt} />
+          </>
         }
       >
-        {delivery.status === "pending_approval" &&
-          mayApprove &&
-          (loaderData.mode === "live" ? (
+        {delivery.messageId !== null && (
+          <Button
+            render={<Link to={`/mail/${delivery.messageId}?view=sent`} />}
+            variant="outline"
+            size="sm"
+          >
+            {t("delivery.viewSentCopy")}
+          </Button>
+        )}
+        {pending && mayApprove && (
+          <>
             <AlertDialog>
-              <AlertDialogTrigger render={<Button size="sm" />}>
-                {t("delivery.approveAndSend")}
+              <AlertDialogTrigger render={<Button variant="outline" size="sm" />}>
+                {t("approvals.reject")}
               </AlertDialogTrigger>
               <AlertDialogContent>
                 <AlertDialogHeader>
-                  <AlertDialogTitle>{t("delivery.approveTitle")}</AlertDialogTitle>
+                  <AlertDialogTitle>{t("approvals.rejectTitle")}</AlertDialogTitle>
                   <AlertDialogDescription>
-                    {t("delivery.approveBody", {
-                      recipients: delivery.recipients.join(", "),
-                    })}
+                    {t("approvals.rejectBody", { recipients })}
                   </AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>
                   <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
                   <Form method="post">
-                    <AlertDialogAction render={<Button type="submit" />}>
-                      {t("delivery.approveConfirm")}
-                    </AlertDialogAction>
+                    <input type="hidden" name="intent" value="reject" />
+                    <AlertDialogAction
+                      render={
+                        <Button type="submit" variant="destructive">
+                          {t("approvals.rejectConfirm")}
+                        </Button>
+                      }
+                    />
                   </Form>
                 </AlertDialogFooter>
               </AlertDialogContent>
             </AlertDialog>
-          ) : (
-            <Form method="post">
-              <Button type="submit" size="sm">
-                {t("delivery.approveAndSend")}
-              </Button>
-            </Form>
-          ))}
+            {mode === "live" ? (
+              <AlertDialog>
+                <AlertDialogTrigger render={<Button size="sm" />}>
+                  {t("approvals.approve")}
+                </AlertDialogTrigger>
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>{t("delivery.approveTitle")}</AlertDialogTitle>
+                    <AlertDialogDescription>
+                      {t("delivery.approveBody", { recipients })}
+                    </AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
+                    <Form method="post">
+                      <AlertDialogAction render={<Button type="submit" />}>
+                        {t("delivery.approveConfirm")}
+                      </AlertDialogAction>
+                    </Form>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
+            ) : (
+              <Form method="post">
+                <Button type="submit" size="sm">
+                  {t("approvals.approve")}
+                </Button>
+              </Form>
+            )}
+          </>
+        )}
       </PageHeader>
 
-      <KeyFacts>
-        <KeyFact label={t("field.status")}>
-          <StatusTag status={delivery.status} />
-        </KeyFact>
-        <KeyFact label={t("field.recipients")} className="lg:col-span-2">
-          <span title={delivery.recipients.join(", ")}>
-            <Mono>{delivery.recipients.join(", ")}</Mono>
-          </span>
-        </KeyFact>
-        <KeyFact label={t("field.agent")}>
-          {agent !== null ? (
-            <Mono>{agent}</Mono>
-          ) : delivery.source === "console" ? (
-            <Mono>console</Mono>
-          ) : (
-            <span className="text-secondary-text">{t("sent.byAgent")}</span>
-          )}
-        </KeyFact>
-        <KeyFact label={t("field.created")}>
-          <When value={delivery.createdAt} />
-        </KeyFact>
-        <KeyFact label={t("delivery.id")} className="sm:col-span-2">
-          <CopyButton value={delivery.id} label={t("common.copyId")} />
-        </KeyFact>
-      </KeyFacts>
-
-      {/* The two things that need saying out loud, in the order they matter:
-          what the provider refused, then what to do about it. */}
-      {(delivery.rejectReason !== null || delivery.lastError !== null) && (
-        <Callout tone="danger" className="mb-3" icon={<TriangleAlertIcon />}>
-          {/* The reason and the error are the provider's or the domain's own
-              words, and stay in whatever language they arrived in — paraphrasing
-              a bounce message loses the thing someone is on this page to read. */}
-          {delivery.rejectReason ?? delivery.lastError}
-        </Callout>
+      {pending && delivery.lastError !== null && (
+        <StatusBanner tone="neutral" icon={<ShieldIcon />} title={t("delivery.heldTitle")}>
+          {heldReason(delivery.lastError)}
+        </StatusBanner>
       )}
 
-      {nextStep !== null && (
-        <Callout
-          tone={
-            delivery.status === "deferred" || delivery.status === "dispatching"
-              ? "warning"
-              : "info"
-          }
-          className="mb-4"
-          icon={<ClockIcon />}
+      {!pending && !rejectedByReviewer && (problem !== null || nextStep !== null) && (
+        <StatusBanner
+          tone={isIssue ? "danger" : "warning"}
+          icon={bucketOf(delivery.status) === "problem" ? <TriangleAlertIcon /> : <ClockIcon />}
+          title={problem ?? (nextStep === null ? "" : t(nextStep))}
         >
-          {t(nextStep)}
-        </Callout>
+          {problem !== null && nextStep !== null ? t(nextStep) : undefined}
+        </StatusBanner>
       )}
 
-      {/*
-        The timeline before the body, which is the one ordering difference from
-        `message.tsx` and the reason the two pages are not the same component.
-        Nobody opens an inbound message to find out what happened to it; nobody
-        opens a delivery for any other reason.
-      */}
-      <SectionTitle>{t("delivery.timeline")}</SectionTitle>
-      <ListCard>
-        {events.length === 0 ? (
-          <Empty>{t("delivery.noEvents")}</Empty>
-        ) : (
-          <Timeline
-            events={events.map((event) => ({
-              id: event.id,
-              type: event.type,
-              terminal: event.terminal,
-              occurredAt: event.occurredAt,
-              recipient: event.recipient,
-              smtpCode: event.smtpCode,
-              smtpResponse: event.smtpResponse,
-            }))}
-          />
-        )}
-      </ListCard>
-
-      {/*
-        The body, shown for every status including `pending_approval`.
-        That is the point of it being here rather than only on the archived sent
-        copy: the sent copy is written at dispatch, so a reviewer deciding
-        whether to release a held send would otherwise be approving an id.
-      */}
-      {preview !== null && (
+      {pending ? (
+        message
+      ) : (
         <>
-          <SectionTitle>{t("message.body")}</SectionTitle>
-          <Card className="gap-0 overflow-hidden py-0">
-            <BodyViewer
-              src={`/sent/${params.id}/body`}
-              hasHtml={preview.hasHtml}
-              text={preview.text}
-            />
-
-            {preview.attachments.length > 0 && (
-              <>
-                <div className="border-t border-border bg-muted/40 px-4 py-2">
-                  <h2 className="text-xs font-medium tracking-wider text-hint uppercase">
-                    {t("message.attachments")}
-                  </h2>
-                </div>
-                <AttachmentList
-                  items={preview.attachments.map((attachment) => ({
-                    key: `${attachment.filename}:${attachment.bytes}`,
-                    filename: attachment.filename,
-                    mime: attachment.mime,
-                    bytes: attachment.bytes,
-                  }))}
-                />
-              </>
-            )}
-          </Card>
+          <SectionTitle>{t("delivery.timeline")}</SectionTitle>
+          <ListCard>
+            <Timeline steps={steps} />
+          </ListCard>
+          {message !== null && (
+            <>
+              <SectionTitle>{t("delivery.message")}</SectionTitle>
+              {message}
+            </>
+          )}
         </>
       )}
 
-      {/*
-        Everything that is evidence rather than identity, closed by default. These
-        nine rows used to be the first screen of this page, which asked the reader
-        for an idempotency key before it would tell them whether the mail arrived.
-      */}
       <Card className="mt-8">
         <CardContent>
           <Disclosure summary={t("delivery.technical")}>
             <Facts className="mt-3 border-t border-border pt-3">
+              <Fact label={t("delivery.id")}>
+                <CopyButton value={delivery.id} label={t("common.copyId")} />
+              </Fact>
               <Fact label={t("delivery.wireStatus")} mono>
                 {delivery.status}
               </Fact>
@@ -305,16 +439,15 @@ export default function DeliveryPage({ loaderData, params }: Route.ComponentProp
               </Fact>
               {delivery.approvedBy !== null && (
                 <Fact label={t("delivery.approvedBy")}>
-                  <Mono>{delivery.approvedBy}</Mono> <When value={delivery.approvedAt} />
+                  {who(delivery.approvedBy) ?? <Mono>{delivery.approvedBy}</Mono>}{" "}
+                  <When value={delivery.approvedAt} />
                 </Fact>
               )}
               {Object.keys(delivery.metadata).length > 0 && (
                 <Fact label={t("delivery.metadata")}>
-                  {/* Rendered as text, never as markup: these are the caller's own
-                      strings and this page has no reason to interpret them. */}
                   <span className="flex flex-wrap gap-x-3 gap-y-1">
                     {Object.entries(delivery.metadata).map(([key, value]) => (
-                      <Mono key={key} className="text-[13px]">
+                      <Mono key={key} className="text-sm">
                         {key}={value}
                       </Mono>
                     ))}
@@ -324,20 +457,19 @@ export default function DeliveryPage({ loaderData, params }: Route.ComponentProp
               <Fact label={t("delivery.statusChanged")}>
                 <When value={delivery.statusChangedAt} />
               </Fact>
-              {delivery.rejectReason !== null && (
-                <Fact label={t("delivery.rejectedBecause")}>
-                  <span className="text-danger">{delivery.rejectReason}</span>
-                </Fact>
-              )}
-              {delivery.lastError !== null && (
-                <Fact label={t("delivery.lastError")}>
-                  <span className="text-danger">{delivery.lastError}</span>
-                </Fact>
-              )}
             </Facts>
           </Disclosure>
         </CardContent>
       </Card>
+    </>
+  );
+}
+
+function HeaderRow({ label, value }: { label: string; value: string | null }) {
+  return (
+    <>
+      <dt className="text-hint">{label}</dt>
+      <dd className="m-0 min-w-0 break-words text-body">{value ?? "—"}</dd>
     </>
   );
 }

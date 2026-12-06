@@ -1,5 +1,7 @@
 import { isDomainError, Ulid } from "@mailworker/core";
-import { can, page } from "@web/app/auth";
+import { agentNames } from "@web/app/actors.server";
+import { page } from "@web/app/auth";
+import { capabilitiesOf } from "@web/app/capabilities";
 import { useCompose } from "@web/app/components/compose-panel";
 import {
   AlertDialog,
@@ -13,34 +15,40 @@ import {
   AlertDialogTrigger,
 } from "@web/app/components/ui/alert-dialog";
 import { Button } from "@web/app/components/ui/button";
-import { Card, CardContent } from "@web/app/components/ui/card";
-import { errorMessage, isErrorCode, localeFromMatches, translate, useT } from "@web/app/i18n";
+import { useHeldReason } from "@web/app/deliveries";
+import { isErrorCode, localeFromMatches, translator } from "@web/app/i18n";
 import { localeFromRequest } from "@web/app/i18n/locale.server";
-import { Callout, Empty, Mono, PageHeader, Relative, Tag } from "@web/app/ui";
-import { ArrowRightIcon, PenLineIcon, ShieldAlertIcon } from "lucide-react";
+import { Callout, Empty, ListCard, PageHeader, Pager, Relative, RowActions } from "@web/app/ui";
+import {
+  ArrowRightIcon,
+  MessagesSquareIcon,
+  PaperclipIcon,
+  PenLineIcon,
+  ShieldIcon,
+} from "lucide-react";
 import { useEffect } from "react";
 import { Form, Link, useNavigation } from "react-router";
 import { toast } from "sonner";
+import { useTranslations } from "use-intl";
 import type { Route } from "./+types/approvals";
 
 export const meta: Route.MetaFunction = ({ matches }) => [
-  { title: translate(localeFromMatches(matches), "approvals.pageTitle") },
+  { title: translator(localeFromMatches(matches))("approvals.pageTitle") },
 ];
 
 export async function loader({ context, request }: Route.LoaderArgs) {
-  return await page(context, request, async ({ caller, services }) => {
+  return await page(context, request, async ({ caller, services, container }) => {
     const url = new URL(request.url);
     const cursor = url.searchParams.get("cursor");
 
-    const [held, identities] = await Promise.all([
+    const [held, identityNames] = await Promise.all([
       services.delivery.list(caller, {
         status: "pending_approval",
         order: "asc",
         ...(cursor === null ? {} : { cursor: Ulid.parse(cursor) }),
       }),
-      can(caller, "admin") ? services.identity.listIdentities(caller) : Promise.resolve([]),
+      agentNames(container, caller),
     ]);
-    const identityNames = new Map(identities.map((identity) => [identity.id, identity.name]));
 
     const previews = await Promise.all(
       held.items.map(async (delivery) => {
@@ -54,9 +62,7 @@ export async function loader({ context, request }: Route.LoaderArgs) {
             delivery.identityId === null
               ? null
               : (identityNames.get(delivery.identityId) ?? delivery.identityId),
-          metadata: Object.entries(delivery.metadata).slice(0, 4),
-          // `lastError` carries the approval reason for a held send — which gate
-          // put it here. It is the single most useful thing on this page.
+          // For a held send, `lastError` is the reason it was held.
           heldBecause: delivery.lastError,
           subject: preview?.subject ?? null,
           from: preview?.from ?? null,
@@ -75,7 +81,7 @@ export async function loader({ context, request }: Route.LoaderArgs) {
     return {
       held: previews,
       cursor: held.cursor,
-      mayApprove: can(caller, "message:approve"),
+      mayApprove: capabilitiesOf(caller).mayApprove,
       mode: caller.mode,
     };
   });
@@ -89,7 +95,11 @@ export async function action({ context, request }: Route.ActionArgs) {
     try {
       if (form.get("intent") === "reject") {
         const locale = localeFromRequest(request);
-        await services.delivery.reject(caller, id, translate(locale, "approvals.rejectReason"));
+        await services.delivery.reject(
+          caller,
+          id,
+          translator(locale)("approvals.rejectReason"),
+        );
         return { done: "rejected" as const, id, error: null };
       }
 
@@ -106,10 +116,7 @@ export async function action({ context, request }: Route.ActionArgs) {
 }
 
 export default function Approvals({ loaderData, actionData }: Route.ComponentProps) {
-  const busy = useNavigation().state !== "idle";
-  const { t } = useT();
-  const compose = useCompose();
-  const { locale } = useT();
+  const t = useTranslations();
 
   useEffect(() => {
     if (actionData === undefined) return;
@@ -118,244 +125,227 @@ export default function Approvals({ loaderData, actionData }: Route.ComponentPro
     if (actionData.error !== null) {
       toast.error(
         isErrorCode(actionData.error.code)
-          ? errorMessage(locale, actionData.error.code)
+          ? t(`errors.${actionData.error.code}`)
           : actionData.error.message,
       );
     }
-  }, [actionData, locale, t]);
+  }, [actionData, t]);
 
   return (
     <>
       <PageHeader title={t("approvals.title")} description={t("approvals.description")} />
 
-      {loaderData.mode === "live" && loaderData.held.length > 0 && (
-        <Callout tone="danger" className="mb-4" icon={<ShieldAlertIcon />}>
-          {t("approvals.liveWarning")}
-        </Callout>
-      )}
-
-      {/* Above the list, not below it: it explains why the rows have no approve
-          button, and an explanation for a missing control has to be readable
-          before the reader concludes the page is broken. */}
       {!loaderData.mayApprove && (
         <Callout tone="info" className="mb-4">
           {t("approvals.cannotApprove")}
         </Callout>
       )}
 
-      {loaderData.held.length === 0 ? (
-        <Card className="overflow-hidden py-0">
+      <ListCard>
+        {loaderData.held.length === 0 ? (
           <Empty>{t("approvals.empty")}</Empty>
-        </Card>
-      ) : (
-        <div className="flex flex-col gap-4">
-          {loaderData.held.map((held) => (
-            <Card key={held.id}>
-              <CardContent className="flex flex-col gap-4">
-                <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="truncate font-medium text-title">
-                      {held.subject === null || held.subject === ""
-                        ? t("common.noSubject")
-                        : held.subject}
-                    </div>
-                    <Mono className="block truncate text-[13px] text-secondary-text">
-                      {held.recipients.join(", ")}
-                    </Mono>
-                  </div>
-                  <Relative value={held.createdAt} className="shrink-0 text-[13px]" />
-                </div>
+        ) : (
+          <ul className="divide-y divide-border">
+            {loaderData.held.map((held) => (
+              <HeldRow
+                key={held.id}
+                held={held}
+                mayApprove={loaderData.mayApprove}
+                live={loaderData.mode === "live"}
+              />
+            ))}
+          </ul>
+        )}
+      </ListCard>
 
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px] text-secondary-text">
-                  <span>
-                    {t("field.agent")}:{" "}
-                    {held.agent === null ? (
-                      <span className="text-hint">{t("sent.byAgent")}</span>
-                    ) : (
-                      <Mono>{held.agent}</Mono>
-                    )}
-                  </span>
-                  {held.from !== null && (
-                    <span>
-                      {t("field.from")}: <Mono>{held.from}</Mono>
-                    </span>
-                  )}
-                  {held.attachmentCount > 0 && (
-                    <Tag tone="warning">
-                      {t("approvals.attachments", { count: held.attachmentCount })}
-                    </Tag>
-                  )}
-                </div>
-
-                {held.heldBecause !== null && (
-                  <div className="rounded-control border border-warning-border bg-warning-bg px-3 py-2 text-[13px]">
-                    <span className="font-medium text-warning">
-                      {t("approvals.heldBecause")}:{" "}
-                    </span>
-                    <span className="text-body">{held.heldBecause}</span>
-                  </div>
-                )}
-
-                {held.text !== null && (
-                  <pre className="max-h-48 overflow-auto rounded-control bg-muted px-3 py-2 text-[13px] whitespace-pre-wrap text-body">
-                    {held.text}
-                  </pre>
-                )}
-
-                {held.metadata.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-2 text-xs text-hint">
-                    <span>{t("approvals.context")}:</span>
-                    {held.metadata.map(([key, value]) => (
-                      <Mono key={key} className="rounded-control bg-muted px-2 py-1">
-                        {key}={value}
-                      </Mono>
-                    ))}
-                  </div>
-                )}
-
-                <div className="flex flex-wrap items-center gap-2">
-                  {loaderData.mayApprove &&
-                    (loaderData.mode === "live" ? (
-                      <AlertDialog>
-                        <AlertDialogTrigger render={<Button size="sm" disabled={busy} />}>
-                          {t("approvals.approve")}
-                        </AlertDialogTrigger>
-                        <AlertDialogContent>
-                          <AlertDialogHeader>
-                            <AlertDialogTitle>
-                              {t("approvals.approveLiveTitle")}
-                            </AlertDialogTitle>
-                            <AlertDialogDescription>
-                              {t("approvals.approveLiveBody", {
-                                recipients: held.recipients.join(", "),
-                              })}
-                            </AlertDialogDescription>
-                          </AlertDialogHeader>
-                          <AlertDialogFooter>
-                            <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
-                            <Form method="post">
-                              <input type="hidden" name="id" value={held.id} />
-                              <AlertDialogAction
-                                render={<Button type="submit" disabled={busy} />}
-                              >
-                                {t("approvals.approveLiveConfirm")}
-                              </AlertDialogAction>
-                            </Form>
-                          </AlertDialogFooter>
-                        </AlertDialogContent>
-                      </AlertDialog>
-                    ) : (
-                      <Form method="post">
-                        <input type="hidden" name="id" value={held.id} />
-                        <Button type="submit" size="sm" disabled={busy}>
-                          {t("approvals.approve")}
-                        </Button>
-                      </Form>
-                    ))}
-
-                  {loaderData.mayApprove && compose.available && held.from !== null && (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={busy}
-                      onClick={() =>
-                        compose.open({
-                          from: held.from ?? "",
-                          to: held.to.join(", "),
-                          cc: held.cc.join(", "),
-                          bcc: held.bcc.join(", "),
-                          ...(held.replyTo === null ? {} : { replyTo: held.replyTo }),
-                          subject: held.subject ?? "",
-                          text: held.text ?? "",
-                          ...(held.inReplyToMessageId === null
-                            ? {}
-                            : { inReplyToMessageId: held.inReplyToMessageId }),
-                          replacesDeliveryId: held.id,
-                          notices: [
-                            ...(held.attachmentCount > 0
-                              ? [
-                                  t("compose.notice.attachments", {
-                                    count: held.attachmentCount,
-                                  }),
-                                ]
-                              : []),
-                            ...(held.hasHtml ? [t("compose.notice.html")] : []),
-                          ],
-                        })
-                      }
-                    >
-                      <PenLineIcon />
-                      {t("approvals.editAndSend")}
-                    </Button>
-                  )}
-
-                  {held.inReplyToMessageId !== null && (
-                    <Button
-                      render={<Link to={`/mail/${held.inReplyToMessageId}?view=all`} />}
-                      variant="ghost"
-                      size="sm"
-                    >
-                      {t("approvals.openThread")}
-                    </Button>
-                  )}
-
-                  <Button render={<Link to={`/sent/${held.id}`} />} variant="ghost" size="sm">
-                    {t("approvals.openDetail")}
-                    <ArrowRightIcon />
-                  </Button>
-                  {loaderData.mayApprove && (
-                    <span className="ml-auto">
-                      <AlertDialog>
-                        <AlertDialogTrigger
-                          render={<Button variant="outline" size="sm" disabled={busy} />}
-                        >
-                          {t("approvals.reject")}
-                        </AlertDialogTrigger>
-                        <AlertDialogContent>
-                          <AlertDialogHeader>
-                            <AlertDialogTitle>{t("approvals.rejectTitle")}</AlertDialogTitle>
-                            <AlertDialogDescription>
-                              {t("approvals.rejectBody", {
-                                recipients: held.recipients.join(", "),
-                              })}
-                            </AlertDialogDescription>
-                          </AlertDialogHeader>
-                          <AlertDialogFooter>
-                            <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
-                            <Form method="post">
-                              <input type="hidden" name="intent" value="reject" />
-                              <input type="hidden" name="id" value={held.id} />
-                              <AlertDialogAction
-                                render={
-                                  <Button type="submit" variant="destructive" disabled={busy}>
-                                    {t("approvals.rejectConfirm")}
-                                  </Button>
-                                }
-                              />
-                            </Form>
-                          </AlertDialogFooter>
-                        </AlertDialogContent>
-                      </AlertDialog>
-                    </span>
-                  )}
-                </div>
-              </CardContent>
-            </Card>
-          ))}
-        </div>
-      )}
-
-      {loaderData.cursor !== null && (
-        <div className="mt-4 flex justify-center">
-          <Button
-            render={<Link to={`/approvals?cursor=${loaderData.cursor}`} />}
-            variant="outline"
-            size="sm"
-          >
-            {t("approvals.next")}
-          </Button>
-        </div>
-      )}
+      {loaderData.cursor !== null && <Pager to={`/approvals?cursor=${loaderData.cursor}`} />}
     </>
+  );
+}
+
+type Held = Route.ComponentProps["loaderData"]["held"][number];
+
+function HeldRow({
+  held,
+  mayApprove,
+  live,
+}: {
+  held: Held;
+  mayApprove: boolean;
+  live: boolean;
+}) {
+  const t = useTranslations();
+  const busy = useNavigation().state !== "idle";
+  const heldReason = useHeldReason();
+  const compose = useCompose();
+  const recipients = held.recipients.join(", ");
+
+  const editAndSend = () =>
+    compose.open({
+      from: held.from ?? "",
+      to: held.to.join(", "),
+      cc: held.cc.join(", "),
+      bcc: held.bcc.join(", "),
+      ...(held.replyTo === null ? {} : { replyTo: held.replyTo }),
+      subject: held.subject ?? "",
+      text: held.text ?? "",
+      ...(held.inReplyToMessageId === null
+        ? {}
+        : { inReplyToMessageId: held.inReplyToMessageId }),
+      replacesDeliveryId: held.id,
+      notices: [
+        ...(held.attachmentCount > 0
+          ? [t("compose.notice.attachments", { count: held.attachmentCount })]
+          : []),
+        ...(held.hasHtml ? [t("compose.notice.html")] : []),
+      ],
+    });
+
+  const approveForm = (
+    <Form method="post">
+      <input type="hidden" name="id" value={held.id} />
+      {live ? (
+        <AlertDialogAction render={<Button type="submit" disabled={busy} />}>
+          {t("approvals.approveLiveConfirm")}
+        </AlertDialogAction>
+      ) : (
+        <Button type="submit" variant="outline" size="sm" disabled={busy}>
+          {t("approvals.approve")}
+        </Button>
+      )}
+    </Form>
+  );
+
+  return (
+    <li className="flex gap-4 px-4 py-3.5">
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-3">
+          <Link
+            to={`/deliveries/${held.id}`}
+            className="min-w-0 truncate font-medium text-title hover:underline"
+          >
+            {held.subject === null || held.subject === ""
+              ? t("common.noSubject")
+              : held.subject}
+          </Link>
+          {held.attachmentCount > 0 && (
+            <span className="flex shrink-0 items-center gap-1 text-xs text-hint tabular-nums">
+              <PaperclipIcon className="size-3.5" />
+              {held.attachmentCount}
+            </span>
+          )}
+          <Relative value={held.createdAt} className="shrink-0 text-xs" />
+        </div>
+
+        <div className="mt-0.5 truncate text-xs text-secondary-text">
+          <span className="text-body">{held.agent ?? t("sent.byAgent")}</span>
+          {held.from !== null && <span> · {held.from}</span>}
+          <span className="text-hint"> → </span>
+          {recipients}
+        </div>
+
+        {held.text !== null && held.text.trim() !== "" && (
+          <p className="mt-1.5 line-clamp-2 text-sm text-secondary-text">
+            {held.text.replaceAll(/\s+/g, " ").trim()}
+          </p>
+        )}
+
+        {held.heldBecause !== null && (
+          <p className="mt-1.5 flex items-center gap-1.5 text-xs text-hint">
+            <ShieldIcon className="size-3.5 shrink-0" />
+            <span className="truncate">{heldReason(held.heldBecause)}</span>
+          </p>
+        )}
+      </div>
+
+      <div className="flex shrink-0 items-center gap-2 self-center">
+        {mayApprove && (
+          <>
+            <AlertDialog>
+              <AlertDialogTrigger
+                render={<Button variant="outline" size="sm" disabled={busy} />}
+              >
+                {t("approvals.reject")}
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>{t("approvals.rejectTitle")}</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    {t("approvals.rejectBody", { recipients })}
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
+                  <Form method="post">
+                    <input type="hidden" name="intent" value="reject" />
+                    <input type="hidden" name="id" value={held.id} />
+                    <AlertDialogAction
+                      render={
+                        <Button type="submit" variant="destructive" disabled={busy}>
+                          {t("approvals.rejectConfirm")}
+                        </Button>
+                      }
+                    />
+                  </Form>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+
+            {live ? (
+              <AlertDialog>
+                <AlertDialogTrigger
+                  render={<Button variant="outline" size="sm" disabled={busy} />}
+                >
+                  {t("approvals.approve")}
+                </AlertDialogTrigger>
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>{t("approvals.approveLiveTitle")}</AlertDialogTitle>
+                    <AlertDialogDescription>
+                      {t("approvals.approveLiveBody", { recipients })}
+                    </AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
+                    {approveForm}
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
+            ) : (
+              approveForm
+            )}
+          </>
+        )}
+
+        <RowActions
+          label={t("approvals.actions")}
+          actions={[
+            ...(mayApprove && compose.available && held.from !== null
+              ? [
+                  {
+                    label: t("approvals.editAndSend"),
+                    icon: <PenLineIcon />,
+                    onSelect: editAndSend,
+                  },
+                ]
+              : []),
+            {
+              label: t("approvals.openDetail"),
+              icon: <ArrowRightIcon />,
+              to: `/deliveries/${held.id}`,
+            },
+            ...(held.inReplyToMessageId === null
+              ? []
+              : [
+                  {
+                    label: t("approvals.openThread"),
+                    icon: <MessagesSquareIcon />,
+                    to: `/mail/${held.inReplyToMessageId}?view=all`,
+                  },
+                ]),
+          ]}
+        />
+      </div>
+    </li>
   );
 }
