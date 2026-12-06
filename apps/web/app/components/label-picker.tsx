@@ -1,11 +1,11 @@
 import { Button } from "@web/app/components/ui/button";
-import { useT } from "@web/app/i18n";
 import { cn } from "@web/app/lib/utils";
 import { labelTone } from "@web/app/mail";
 import type { ShellData } from "@web/app/routes/shell";
 import { CheckIcon, PlusIcon, TagIcon } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { useRouteLoaderData } from "react-router";
+import { useTranslations } from "use-intl";
 
 export function LabelPicker({
   applied,
@@ -18,7 +18,7 @@ export function LabelPicker({
   onRemove: (name: string) => void;
   size?: "icon-sm" | "sm";
 }) {
-  const { t } = useT();
+  const t = useTranslations();
   const shell = useRouteLoaderData<ShellData>("routes/shell");
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -73,7 +73,7 @@ export function LabelPicker({
       </Button>
 
       {open && (
-        <div className="absolute top-full left-0 z-40 mt-1 w-64 rounded-lg bg-popover p-1.5 shadow-md ring-1 ring-foreground/10">
+        <div className="absolute top-full left-0 z-40 mt-1 w-64 rounded-lg bg-popover p-1.5 shadow-md border border-border">
           <input
             // biome-ignore lint/a11y/noAutofocus: opening the picker is asking to type
             autoFocus
@@ -134,7 +134,7 @@ export function LabelPicker({
               </li>
             )}
             {matches.length === 0 && needle === "" && (
-              <li className="px-2 py-2 text-[13px] text-hint">{t("labels.none")}</li>
+              <li className="px-2 py-2 text-sm text-hint">{t("labels.none")}</li>
             )}
           </ul>
         </div>

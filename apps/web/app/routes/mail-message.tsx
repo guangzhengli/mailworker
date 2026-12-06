@@ -1,4 +1,5 @@
 import { EmailAddress, isDomainError, Ulid } from "@mailworker/core";
+import { agentNames, describeActor } from "@web/app/actors.server";
 import { can, page } from "@web/app/auth";
 import { BodyViewer } from "@web/app/components/body-viewer";
 import { type ComposeResult, useCompose } from "@web/app/components/compose-panel";
@@ -12,10 +13,19 @@ import {
   DropdownMenuTrigger,
 } from "@web/app/components/ui/dropdown-menu";
 import { Textarea } from "@web/app/components/ui/textarea";
-import { errorMessage, isErrorCode, localeFromMatches, translate, useT } from "@web/app/i18n";
+import { isErrorCode, localeFromMatches, translator } from "@web/app/i18n";
 import { cn } from "@web/app/lib/utils";
 import { mailHref, readFilters, replySubject, senderName } from "@web/app/mail";
-import { Bytes, Fact, Facts, Relative, StatusTag, When } from "@web/app/ui";
+import {
+  Attachments,
+  Bytes,
+  Fact,
+  Facts,
+  Relative,
+  StatusTag,
+  useActorLabel,
+  When,
+} from "@web/app/ui";
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
@@ -24,12 +34,10 @@ import {
   BellOffIcon,
   ChevronDownIcon,
   ChevronUpIcon,
-  DownloadIcon,
   EllipsisIcon,
   MailIcon,
   MailMinusIcon,
   MessageSquareTextIcon,
-  PaperclipIcon,
   ReplyIcon,
   ShieldAlertIcon,
   StarIcon,
@@ -38,6 +46,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { Link, useFetcher, useNavigate, useSearchParams } from "react-router";
 import { toast } from "sonner";
+import { useTranslations } from "use-intl";
 import type { Route } from "./+types/mail-message";
 
 const THREAD_LIMIT = 30;
@@ -46,8 +55,8 @@ export const meta: Route.MetaFunction = ({ matches, loaderData }) => {
   const locale = localeFromMatches(matches);
   return [
     {
-      title: translate(locale, "message.pageTitle", {
-        subject: loaderData?.message.subject || translate(locale, "common.noSubject"),
+      title: translator(locale)("message.pageTitle", {
+        subject: loaderData?.message.subject || translator(locale)("common.noSubject"),
       }),
     },
   ];
@@ -57,11 +66,11 @@ export async function loader({ context, request, params }: Route.LoaderArgs) {
   return await page(context, request, async ({ caller, services, container }) => {
     const message = await services.mailbox.getMessage(caller, Ulid.parse(params.messageId));
 
-    const [thread, notes, inbox, identities] = await Promise.all([
+    const [thread, notes, inbox, names] = await Promise.all([
       services.mailbox.getThread(caller, message.threadId).catch(() => [message]),
       services.mailbox.listNotes(caller, message.id),
       services.mailbox.getInbox(caller, message.inboxId).catch(() => null),
-      can(caller, "admin") ? services.identity.listIdentities(caller) : Promise.resolve([]),
+      agentNames(container, caller),
     ]);
 
     const recent = thread.slice(-THREAD_LIMIT);
@@ -75,7 +84,6 @@ export async function loader({ context, request, params }: Route.LoaderArgs) {
       outbound.length === 0
         ? new Map<string, { id: string; status: string }>()
         : await container.dashboard.deliveriesForMessages(caller, outbound);
-    const names = new Map(identities.map((identity) => [identity.id, identity.name]));
     const admin = can(caller, "admin");
 
     return {
@@ -124,17 +132,23 @@ export async function loader({ context, request, params }: Route.LoaderArgs) {
         agent: entry.identityId === null ? null : (names.get(entry.identityId) ?? null),
         delivery: deliveries.get(entry.id) ?? null,
       })),
-      notes: notes.map((note) => ({
-        id: note.id,
-        body: note.body,
-        createdAt: note.createdAt,
-        author:
-          note.authorIdentityId === null
-            ? note.authorSubject
-            : (names.get(note.authorIdentityId) ?? note.authorSubject),
-        byAgent: note.authorIdentityId !== null,
-        deletable: admin || note.authorSubject === caller.subject,
-      })),
+      notes: await Promise.all(
+        notes.map(async (note) => ({
+          id: note.id,
+          body: note.body,
+          createdAt: note.createdAt,
+          author:
+            note.authorIdentityId === null
+              ? await describeActor(container, caller, note.authorSubject)
+              : ({
+                  kind: "key",
+                  name: names.get(note.authorIdentityId) ?? note.authorSubject,
+                  agent: null,
+                } as const),
+          byAgent: note.authorIdentityId !== null,
+          deletable: admin || note.authorSubject === caller.subject,
+        })),
+      ),
       inbox:
         inbox === null ? null : { id: inbox.id, address: inbox.address, muted: inbox.muted },
       mayCompose: admin,
@@ -173,7 +187,7 @@ type Entry = Data["thread"][number];
 
 export default function MailMessage({ loaderData }: Route.ComponentProps) {
   const { message, thread, notes, inbox } = loaderData;
-  const { t } = useT();
+  const t = useTranslations();
   const [search] = useSearchParams();
   const filters = readFilters(search);
   const listHref = mailHref(filters, null, { cursor: search.get("cursor") });
@@ -275,15 +289,17 @@ export default function MailMessage({ loaderData }: Route.ComponentProps) {
           >
             <EllipsisIcon />
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-60">
+          <DropdownMenuContent align="end" className="w-auto max-w-96">
             {inbox !== null && loaderData.mayManageInbox && (
               <DropdownMenuItem
                 onClick={() => updater.mute(inbox.id, !inbox.muted, inbox.address)}
               >
                 {inbox.muted ? <BellIcon /> : <BellOffIcon />}
-                {inbox.muted
-                  ? t("mail.unmuteAddress", { address: inbox.address })
-                  : t("mail.muteAddress", { address: inbox.address })}
+                <span className="truncate">
+                  {inbox.muted
+                    ? t("mail.unmuteAddress", { address: inbox.address })
+                    : t("mail.muteAddress", { address: inbox.address })}
+                </span>
               </DropdownMenuItem>
             )}
             {inbox !== null && (
@@ -291,7 +307,9 @@ export default function MailMessage({ loaderData }: Route.ComponentProps) {
                 render={<Link to={mailHref({ view: "all", inbox: inbox.id })} />}
               >
                 <MailIcon />
-                {t("mail.allFromAddress", { address: inbox.address })}
+                <span className="truncate">
+                  {t("mail.allFromAddress", { address: inbox.address })}
+                </span>
               </DropdownMenuItem>
             )}
           </DropdownMenuContent>
@@ -323,7 +341,7 @@ export default function MailMessage({ loaderData }: Route.ComponentProps) {
 
           {message.direction === "inbound" && !message.trusted && (
             <div
-              className="flex items-start gap-2 rounded-lg border border-warning-border bg-warning-bg px-3 py-2 text-[13px] text-body"
+              className="flex items-start gap-2 rounded-lg border border-warning-border bg-warning-bg px-3 py-2 text-sm text-body"
               title={message.trustReasons.join(", ")}
             >
               <ShieldAlertIcon className="mt-0.5 size-4 shrink-0 text-warning" />
@@ -384,11 +402,11 @@ function Unsubscribe({
   listId: string | null;
   unsubscribe: NonNullable<Data["message"]["unsubscribe"]>;
 }) {
-  const { t } = useT();
+  const t = useTranslations();
   const href = unsubscribe.https ?? unsubscribe.mailto;
   if (href === null) return null;
   return (
-    <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-[13px] text-secondary-text">
+    <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-sm text-secondary-text">
       <MailMinusIcon className="size-4 shrink-0 text-hint" />
       <span className="min-w-0 flex-1 truncate">
         {listId === null ? t("mail.listMail") : t("mail.listMailFrom", { list: listId })}
@@ -406,7 +424,8 @@ function Unsubscribe({
 }
 
 function Notes({ notes }: { notes: Data["notes"] }) {
-  const { t, locale } = useT();
+  const t = useTranslations();
+  const actorLabel = useActorLabel();
   const fetcher = useFetcher<NoteResult>();
   const [adding, setAdding] = useState(false);
   const form = useRef<HTMLFormElement>(null);
@@ -417,21 +436,21 @@ function Notes({ notes }: { notes: Data["notes"] }) {
     if ("error" in result) {
       toast.error(
         isErrorCode(result.error.code)
-          ? errorMessage(locale, result.error.code)
+          ? t(`errors.${result.error.code}`)
           : result.error.message,
       );
     } else {
       form.current?.reset();
       setAdding(false);
     }
-  }, [fetcher.data, fetcher.state, locale]);
+  }, [fetcher.data, fetcher.state, t]);
 
   if (notes.length === 0 && !adding) {
     return (
       <button
         type="button"
         onClick={() => setAdding(true)}
-        className="inline-flex items-center gap-1.5 self-start text-[13px] text-secondary-text hover:text-title"
+        className="inline-flex items-center gap-1.5 self-start text-sm text-secondary-text hover:text-title"
       >
         <MessageSquareTextIcon className="size-4" />
         {t("notes.add")}
@@ -450,11 +469,11 @@ function Notes({ notes }: { notes: Data["notes"] }) {
             <MessageSquareTextIcon className="mt-0.5 size-4 shrink-0 text-info" />
             <div className="min-w-0 flex-1">
               <div className="flex items-baseline gap-2 text-xs text-secondary-text">
-                <span className="font-medium text-title">{note.author}</span>
+                <span className="font-medium text-title">{actorLabel(note.author)}</span>
                 {note.byAgent && <span className="text-hint">{t("notes.agent")}</span>}
                 <Relative value={note.createdAt} className="text-xs" />
               </div>
-              <p className="m-0 mt-0.5 text-[13px] whitespace-pre-wrap break-words text-body">
+              <p className="m-0 mt-0.5 text-sm whitespace-pre-wrap break-words text-body">
                 {note.body}
               </p>
             </div>
@@ -507,7 +526,7 @@ function Notes({ notes }: { notes: Data["notes"] }) {
         <button
           type="button"
           onClick={() => setAdding(true)}
-          className="w-full border-t border-info-border px-3 py-2 text-left text-[13px] text-secondary-text hover:text-title"
+          className="w-full border-t border-info-border px-3 py-2 text-left text-sm text-secondary-text hover:text-title"
         >
           {t("notes.add")}
         </button>
@@ -529,7 +548,7 @@ function ThreadEntry({
   current: boolean;
   onToggle: () => void;
 }) {
-  const { t } = useT();
+  const t = useTranslations();
   const from = EmailAddress.parseHeaderList(entry.fromHeader);
   const name = senderName(from);
   const address = from[0]?.address ?? null;
@@ -538,7 +557,7 @@ function ThreadEntry({
     const summary = (
       <>
         <span className="w-40 shrink-0 truncate text-sm font-medium text-title">{name}</span>
-        <span className="min-w-0 flex-1 truncate text-[13px] text-hint">{entry.preview}</span>
+        <span className="min-w-0 flex-1 truncate text-sm text-hint">{entry.preview}</span>
         <Relative value={entry.receivedAt} className="shrink-0 text-xs" />
       </>
     );
@@ -607,7 +626,10 @@ function ThreadEntry({
       {entry.delivery !== null && (
         <div className="flex items-center gap-2 px-4 pb-2 text-xs text-secondary-text">
           <StatusTag status={entry.delivery.status} />
-          <Link to={`/sent/${entry.delivery.id}`} className="hover:text-title hover:underline">
+          <Link
+            to={`/deliveries/${entry.delivery.id}`}
+            className="hover:text-title hover:underline"
+          >
             {t("mail.deliveryTimeline")}
           </Link>
         </div>
@@ -618,33 +640,20 @@ function ThreadEntry({
           src={`/messages/${entry.id}/body`}
           hasHtml={entry.hasHtml}
           text={entry.bodyText}
-          images={entry.direction === "inbound"}
           local
           {...(entry.hasRaw ? { raw: { href: `/v1/messages/${entry.id}/raw` } } : {})}
         />
       </div>
 
       {entry.attachments.length > 0 && (
-        <ul className="m-0 flex list-none flex-wrap gap-2 border-t border-border p-3">
-          {entry.attachments.map((attachment) => (
-            <li key={attachment.id}>
-              <a
-                href={`/messages/${entry.id}/attachments/${attachment.id}`}
-                download
-                className="flex items-center gap-2 rounded-control border border-border px-2.5 py-1.5 text-[13px] text-body hover:bg-hover"
-              >
-                <PaperclipIcon className="size-3.5 text-hint" />
-                <span className="max-w-56 truncate">
-                  {attachment.filename ?? t("message.unnamedAttachment")}
-                </span>
-                <span className="text-xs text-hint">
-                  <Bytes value={attachment.size} />
-                </span>
-                <DownloadIcon className="size-3.5 text-hint" />
-              </a>
-            </li>
-          ))}
-        </ul>
+        <Attachments
+          items={entry.attachments.map((attachment) => ({
+            key: attachment.id,
+            filename: attachment.filename ?? t("message.unnamedAttachment"),
+            bytes: attachment.size,
+            href: `/messages/${entry.id}/attachments/${attachment.id}`,
+          }))}
+        />
       )}
 
       <details className="group border-t border-border px-4 py-2">
@@ -674,7 +683,7 @@ function ThreadEntry({
 }
 
 function ReplyBox({ target, from, subject }: { target: Entry; from: string; subject: string }) {
-  const { t, locale } = useT();
+  const t = useTranslations();
   const compose = useCompose();
   const fetcher = useFetcher<ComposeResult>();
   const [open, setOpen] = useState(false);
@@ -704,20 +713,20 @@ function ReplyBox({ target, from, subject }: { target: Entry; from: string; subj
     if (fetcher.state !== "idle" || result === undefined) return;
     if ("sent" in result) {
       toast.success(t("compose.sentToast"), {
-        action: <Link to={`/sent/${result.sent}`}>{t("compose.viewDelivery")}</Link>,
+        action: <Link to={`/deliveries/${result.sent}`}>{t("compose.viewDelivery")}</Link>,
       });
       setOpen(false);
     } else {
       toast.error(
         isErrorCode(result.error.code)
-          ? errorMessage(locale, result.error.code)
+          ? t(`errors.${result.error.code}`)
           : t("mail.updateFailed"),
         {
           description: result.error.message,
         },
       );
     }
-  }, [fetcher.data, fetcher.state, locale, t]);
+  }, [fetcher.data, fetcher.state, t]);
 
   if (!open) {
     return (

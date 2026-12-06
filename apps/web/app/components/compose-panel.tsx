@@ -8,12 +8,13 @@ import {
   SelectValue,
 } from "@web/app/components/ui/select";
 import { Textarea } from "@web/app/components/ui/textarea";
-import { errorMessage, isErrorCode, useT } from "@web/app/i18n";
+import { isErrorCode } from "@web/app/i18n";
 import { Bytes } from "@web/app/ui";
 import { PaperclipIcon, XIcon } from "lucide-react";
 import { createContext, use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useFetcher } from "react-router";
 import { toast } from "sonner";
+import { useTranslations } from "use-intl";
 
 export interface ComposeDraft {
   readonly from?: string;
@@ -74,7 +75,7 @@ interface ComposeLoaderData {
 }
 
 function ComposePanel({ draft, onClose }: { draft: ComposeDraft; onClose: () => void }) {
-  const { t, locale } = useT();
+  const t = useTranslations();
   const addresses = useFetcher<ComposeLoaderData>();
   const send = useFetcher<ComposeResult>();
   const [files, setFiles] = useState<File[]>([]);
@@ -99,7 +100,7 @@ function ComposePanel({ draft, onClose }: { draft: ComposeDraft; onClose: () => 
     if (result === undefined || send.state !== "idle") return;
     if ("sent" in result) {
       toast.success(t("compose.sentToast"), {
-        action: <Link to={`/sent/${result.sent}`}>{t("compose.viewDelivery")}</Link>,
+        action: <Link to={`/deliveries/${result.sent}`}>{t("compose.viewDelivery")}</Link>,
       });
       if (draft.replacesDeliveryId !== undefined && result.replaced === null) {
         toast.warning(t("compose.replaceFailed"), { duration: 15_000 });
@@ -153,7 +154,7 @@ function ComposePanel({ draft, onClose }: { draft: ComposeDraft; onClose: () => 
   return (
     <section
       aria-label={title}
-      className="fixed inset-0 z-50 flex flex-col bg-card shadow-xl ring-1 ring-foreground/10 sm:inset-auto sm:right-4 sm:bottom-4 sm:max-h-[min(44rem,calc(100dvh-2rem))] sm:w-[36rem] sm:rounded-xl"
+      className="fixed inset-0 z-50 flex flex-col bg-card shadow-lg border border-border sm:inset-auto sm:right-4 sm:bottom-4 sm:max-h-[min(44rem,calc(100dvh-2rem))] sm:w-[36rem] sm:rounded-xl"
     >
       <header className="flex items-center justify-between gap-2 border-b border-border px-4 py-2.5">
         <h2 className="m-0 text-sm font-semibold text-title">{title}</h2>
@@ -199,7 +200,7 @@ function ComposePanel({ draft, onClose }: { draft: ComposeDraft; onClose: () => 
                 >
                   <SelectTrigger
                     aria-label={t("compose.from")}
-                    className="h-8 w-full border-0 px-0 font-mono text-[13px] shadow-none"
+                    className="h-8 w-full min-w-0 border-0 bg-transparent px-0 font-mono text-sm shadow-none hover:bg-transparent"
                   >
                     <SelectValue />
                   </SelectTrigger>
@@ -222,7 +223,7 @@ function ComposePanel({ draft, onClose }: { draft: ComposeDraft; onClose: () => 
                 aria-label={t("compose.to")}
                 // biome-ignore lint/a11y/noAutofocus: opening the composer is asking to type
                 autoFocus={draft.to === undefined}
-                className="h-8 w-full bg-transparent font-mono text-[13px] outline-none placeholder:text-hint"
+                className="h-8 w-full bg-transparent font-mono text-sm outline-none placeholder:text-hint"
               />
               {!showCc && (
                 <button
@@ -240,7 +241,7 @@ function ComposePanel({ draft, onClose }: { draft: ComposeDraft; onClose: () => 
                   name="bcc"
                   defaultValue={draft.bcc}
                   aria-label={t("compose.bcc")}
-                  className="h-8 w-full bg-transparent font-mono text-[13px] outline-none"
+                  className="h-8 w-full bg-transparent font-mono text-sm outline-none"
                 />
               </Row>
             )}
@@ -250,7 +251,7 @@ function ComposePanel({ draft, onClose }: { draft: ComposeDraft; onClose: () => 
                   name="replyTo"
                   defaultValue={draft.replyTo}
                   aria-label={t("compose.replyTo")}
-                  className="h-8 w-full bg-transparent font-mono text-[13px] outline-none"
+                  className="h-8 w-full bg-transparent font-mono text-sm outline-none"
                 />
               </Row>
             )}
@@ -260,7 +261,7 @@ function ComposePanel({ draft, onClose }: { draft: ComposeDraft; onClose: () => 
                   name="cc"
                   defaultValue={draft.cc ?? ""}
                   aria-label={t("compose.cc")}
-                  className="h-8 w-full bg-transparent font-mono text-[13px] outline-none"
+                  className="h-8 w-full bg-transparent font-mono text-sm outline-none"
                 />
               </Row>
             )}
@@ -314,9 +315,9 @@ function ComposePanel({ draft, onClose }: { draft: ComposeDraft; onClose: () => 
           {failure !== null && (
             <p
               role="alert"
-              className="m-0 border-t border-danger-border bg-danger-bg px-4 py-2 text-[13px] text-danger"
+              className="m-0 border-t border-danger-border bg-danger-bg px-4 py-2 text-sm text-danger"
             >
-              {isErrorCode(failure.code) ? errorMessage(locale, failure.code) : failure.message}
+              {isErrorCode(failure.code) ? t(`errors.${failure.code}`) : failure.message}
               {isErrorCode(failure.code) && (
                 <span className="mt-0.5 block text-xs opacity-80">{failure.message}</span>
               )}
@@ -343,7 +344,7 @@ function ComposePanel({ draft, onClose }: { draft: ComposeDraft; onClose: () => 
               aria-label={t("compose.discardTitle")}
               className="flex flex-wrap items-center gap-2 border-t border-border bg-muted px-4 py-2.5"
             >
-              <span className="flex-1 text-[13px] text-title">{t("compose.discardTitle")}</span>
+              <span className="flex-1 text-sm text-title">{t("compose.discardTitle")}</span>
               <Button type="button" variant="destructive" size="sm" onClick={onClose}>
                 {t("compose.discard")}
               </Button>
@@ -394,7 +395,7 @@ function ComposePanel({ draft, onClose }: { draft: ComposeDraft; onClose: () => 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="flex min-h-10 items-center gap-3 px-4">
-      <span aria-hidden="true" className="w-14 shrink-0 text-[13px] text-hint">
+      <span aria-hidden="true" className="w-14 shrink-0 text-sm whitespace-nowrap text-hint">
         {label}
       </span>
       {children}

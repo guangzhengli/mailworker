@@ -2,17 +2,17 @@ import { isDomainError, Ulid } from "@mailworker/core";
 import { can, page } from "@web/app/auth";
 import type { ComposeResult } from "@web/app/components/compose-panel";
 import { useCompose } from "@web/app/components/compose-panel";
-import { Button } from "@web/app/components/ui/button";
-import { localeFromMatches, translate, useT } from "@web/app/i18n";
+import { localeFromMatches, translator } from "@web/app/i18n";
 import { localeFromRequest } from "@web/app/i18n/locale.server";
 import { replySubject } from "@web/app/mail";
 import { Callout, PageHeader } from "@web/app/ui";
 import { useEffect } from "react";
-import { Link, redirect } from "react-router";
+import { redirect, useNavigate } from "react-router";
+import { useTranslations } from "use-intl";
 import type { Route } from "./+types/compose";
 
 export const meta: Route.MetaFunction = ({ matches }) => [
-  { title: translate(localeFromMatches(matches), "compose.pageTitle") },
+  { title: translator(localeFromMatches(matches))("compose.pageTitle") },
 ];
 
 export async function loader({ context, request }: Route.LoaderArgs) {
@@ -120,7 +120,7 @@ export async function action({ context, request }: Route.ActionArgs) {
           .reject(
             caller,
             Ulid.parse(replaces),
-            translate(localeFromRequest(request), "approvals.replacedReason", {
+            translator(localeFromRequest(request))("approvals.replacedReason", {
               id: result.delivery.id,
             }),
           )
@@ -128,7 +128,7 @@ export async function action({ context, request }: Route.ActionArgs) {
           .catch(() => null);
       }
 
-      if (!stay) throw redirect(`/sent/${result.delivery.id}?sent=1`);
+      if (!stay) throw redirect(`/deliveries/${result.delivery.id}?sent=1`);
       return { sent: result.delivery.id, replaced };
     } catch (error) {
       if (stay && isDomainError(error)) {
@@ -149,13 +149,17 @@ function toBase64(bytes: Uint8Array): string {
 
 /** A direct link to `/compose` opens the panel; the page itself is only its backdrop. */
 export default function Compose({ loaderData }: Route.ComponentProps) {
-  const { t } = useT();
+  const t = useTranslations();
   const compose = useCompose();
   const { quoted, inboxes } = loaderData;
 
+  const navigate = useNavigate();
+
   useEffect(() => {
+    if (inboxes.length === 0) return;
     if (quoted === null) {
       compose.open();
+      void navigate("/mail", { replace: true });
       return;
     }
     const from = inboxes.find((inbox) => inbox.id === quoted.inboxId)?.address;
@@ -165,18 +169,13 @@ export default function Compose({ loaderData }: Route.ComponentProps) {
       subject: replySubject(quoted.subject),
       inReplyToMessageId: quoted.id,
     });
-  }, [compose, quoted, inboxes]);
+    void navigate(`/mail/${quoted.id}`, { replace: true });
+  }, [compose, quoted, inboxes, navigate]);
 
   return (
     <>
       <PageHeader title={quoted === null ? t("compose.title") : t("compose.replyTitle")} />
-      {inboxes.length === 0 ? (
-        <Callout tone="warning">{t("compose.noInbox")}</Callout>
-      ) : (
-        <Button render={<Link to="/mail" />} variant="outline" size="sm">
-          {t("compose.backToMail")}
-        </Button>
-      )}
+      {inboxes.length === 0 && <Callout tone="warning">{t("compose.noInbox")}</Callout>}
     </>
   );
 }

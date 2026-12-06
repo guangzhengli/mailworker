@@ -16,7 +16,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@web/app/components/ui/dropdown-menu";
-import { localeFromMatches, translate, useT } from "@web/app/i18n";
+import { localeFromMatches, translator } from "@web/app/i18n";
 import { cn } from "@web/app/lib/utils";
 import { useLiveMail } from "@web/app/live";
 import {
@@ -28,6 +28,7 @@ import {
   senderName,
   VIEW_LABEL,
 } from "@web/app/mail";
+import type { ShellData } from "@web/app/routes/shell";
 import { Live, Relative, StatusTag, Tag } from "@web/app/ui";
 import {
   ArchiveIcon,
@@ -45,12 +46,13 @@ import {
   XIcon,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Form, Link, Outlet, useNavigate, useParams } from "react-router";
+import { Form, Link, Outlet, useNavigate, useParams, useRouteLoaderData } from "react-router";
 import { toast } from "sonner";
+import { useTranslations } from "use-intl";
 import type { Route } from "./+types/mail";
 
 export const meta: Route.MetaFunction = ({ matches }) => [
-  { title: translate(localeFromMatches(matches), "mail.pageTitle") },
+  { title: translator(localeFromMatches(matches))("mail.pageTitle") },
 ];
 
 const PAGE_SIZE = 50;
@@ -184,7 +186,7 @@ function isTyping(target: EventTarget | null): boolean {
 
 export default function Mail({ loaderData }: Route.ComponentProps) {
   const { filters, cursor, messages, next, inbox, agents } = loaderData;
-  const { t } = useT();
+  const t = useTranslations();
   const params = useParams();
   const openId = params["messageId"] ?? null;
   const navigate = useNavigate();
@@ -334,7 +336,7 @@ export default function Mail({ loaderData }: Route.ComponentProps) {
           {cursor !== null && (
             <Link
               to={mailHref(filters)}
-              className="block border-b border-border px-4 py-2 text-center text-[13px] text-secondary-text hover:bg-hover hover:text-title"
+              className="block border-b border-border px-4 py-2 text-center text-sm text-secondary-text hover:bg-hover hover:text-title"
             >
               {t("mail.latest")}
             </Link>
@@ -404,12 +406,12 @@ function ListHeader({
   searchRef: React.RefObject<HTMLInputElement | null>;
   onMute: (muted: boolean) => void;
 }) {
-  const { t } = useT();
+  const t = useTranslations();
   const { filters, inbox } = data;
 
   const title =
     inbox !== null ? (
-      <span className="truncate font-mono text-[15px]" title={inbox.address}>
+      <span className="truncate font-mono text-base" title={inbox.address}>
         {inbox.address}
       </span>
     ) : filters.label !== null ? (
@@ -489,7 +491,7 @@ function ListHeader({
 }
 
 function DirectionTabs({ filters }: { filters: MailFilters }) {
-  const { t } = useT();
+  const t = useTranslations();
   const tabs = [
     { dir: null, label: t("mail.dirAll") },
     { dir: "in" as const, label: t("mail.dirIn") },
@@ -503,9 +505,9 @@ function DirectionTabs({ filters }: { filters: MailFilters }) {
           to={mailHref({ ...filters, dir: tab.dir })}
           aria-current={filters.dir === tab.dir ? "page" : undefined}
           className={cn(
-            "rounded-[calc(var(--radius-control)-2px)] px-2.5 py-0.5 text-[13px]",
+            "rounded-sm px-2.5 py-0.5 text-sm",
             filters.dir === tab.dir
-              ? "bg-card font-medium text-title shadow-xs ring-1 ring-foreground/10 dark:bg-popover"
+              ? "bg-card font-medium text-title shadow-xs border border-border dark:bg-popover"
               : "text-secondary-text hover:text-title",
           )}
         >
@@ -530,7 +532,7 @@ function Chip({
       to={to}
       aria-pressed={active}
       className={cn(
-        "inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[13px] transition-colors",
+        "inline-flex h-7 items-center gap-1.5 rounded-control border px-2.5 text-sm transition-colors",
         active
           ? "border-primary/40 bg-primary/10 text-title"
           : "border-border text-secondary-text hover:bg-hover hover:text-title",
@@ -548,7 +550,7 @@ function FilterBar({
   filters: MailFilters;
   agents: LoaderData["agents"];
 }) {
-  const { t } = useT();
+  const t = useTranslations();
   const agent = agents.find((candidate) => candidate.id === filters.agent) ?? null;
   const narrowed = filters.unread || filters.agent !== null || filters.q !== "";
 
@@ -565,7 +567,7 @@ function FilterBar({
               <button
                 type="button"
                 className={cn(
-                  "inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-[13px] transition-colors",
+                  "inline-flex h-7 items-center gap-1 rounded-control border px-2.5 text-sm transition-colors",
                   agent !== null
                     ? "border-primary/40 bg-primary/10 text-title"
                     : "border-border text-secondary-text hover:bg-hover hover:text-title",
@@ -592,15 +594,17 @@ function FilterBar({
         </DropdownMenu>
       )}
 
-      {narrowed && (
-        <Link
-          to={mailHref({ ...filters, unread: false, agent: null, q: "" })}
-          className="ml-auto inline-flex items-center gap-1 text-[13px] text-secondary-text hover:text-title"
-        >
-          <XIcon className="size-3.5" />
-          {t("mail.clearFilters")}
-        </Link>
-      )}
+      <span className="ml-auto flex items-center gap-3">
+        {narrowed && (
+          <Link
+            to={mailHref({ ...filters, unread: false, agent: null, q: "" })}
+            className="inline-flex items-center gap-1 text-sm text-secondary-text hover:text-title"
+          >
+            <XIcon className="size-3.5" />
+            {t("mail.clearFilters")}
+          </Link>
+        )}
+      </span>
     </div>
   );
 }
@@ -618,7 +622,7 @@ function BulkBar({
   onClear: () => void;
   update: (change: MessageChange) => void;
 }) {
-  const { t } = useT();
+  const t = useTranslations();
   const allRead = rows.every((row) => row.seen);
   const allStarred = rows.every((row) => row.starred);
   const allArchived = rows.every((row) => row.archived);
@@ -640,7 +644,7 @@ function BulkBar({
         aria-label={t("mail.selectAll")}
         className="mx-1"
       />
-      <span className="mr-1 text-[13px] text-title tabular-nums">
+      <span className="mr-1 text-sm text-title tabular-nums">
         {t("mail.selected", { count: rows.length })}
       </span>
       <Button
@@ -708,7 +712,7 @@ function MessageRow({
   onSelect: () => void;
   onStar: () => void;
 }) {
-  const { t } = useT();
+  const t = useTranslations();
   const outbound = row.direction === "outbound";
   const who = outbound
     ? t("mail.toPrefix", { to: senderName(EmailAddress.parseHeaderList(row.toHeader)) })
@@ -773,10 +777,7 @@ function MessageRow({
           <Relative value={row.receivedAt} className="shrink-0 text-xs" />
         </div>
         <div
-          className={cn(
-            "truncate text-[13px]",
-            unread ? "font-medium text-title" : "text-body",
-          )}
+          className={cn("truncate text-sm", unread ? "font-medium text-title" : "text-body")}
         >
           {row.subject === "" ? (
             <span className="text-hint italic">{t("common.noSubject")}</span>
@@ -784,14 +785,9 @@ function MessageRow({
             row.subject
           )}
         </div>
-        {row.preview !== "" && (
-          <div className="truncate text-[13px] text-hint">{row.preview}</div>
-        )}
+        {row.preview !== "" && <div className="truncate text-sm text-hint">{row.preview}</div>}
         {showRecipient && !outbound && row.recipient !== null && (
-          <div
-            className="mt-0.5 truncate font-mono text-[11px] text-hint"
-            title={row.recipient}
-          >
+          <div className="mt-0.5 truncate font-mono text-2xs text-hint" title={row.recipient}>
             → {row.recipient}
           </div>
         )}
@@ -830,7 +826,8 @@ function MessageRow({
 }
 
 function EmptyList({ filters }: { filters: MailFilters }) {
-  const { t } = useT();
+  const t = useTranslations();
+  const readsInboxes = useRouteLoaderData<ShellData>("routes/shell")?.readsInboxes ?? false;
   const searching = filters.q !== "" || filters.unread || filters.agent !== null;
   return (
     <div className="flex flex-col items-center gap-3 px-6 py-16 text-center">
@@ -877,9 +874,11 @@ function EmptyList({ filters }: { filters: MailFilters }) {
               >
                 {t("mail.viewAll")}
               </Button>
-              <Button render={<Link to="/inboxes" />} variant="ghost" size="sm">
-                {t("mail.manageAddresses")}
-              </Button>
+              {readsInboxes && (
+                <Button render={<Link to="/settings/addresses" />} variant="ghost" size="sm">
+                  {t("mail.manageAddresses")}
+                </Button>
+              )}
             </div>
           </>
         )
@@ -889,13 +888,18 @@ function EmptyList({ filters }: { filters: MailFilters }) {
 }
 
 function EmptyPane() {
-  const { t } = useT();
-  const keys: ReadonlyArray<[string, string]> = [
+  const t = useTranslations();
+  const writes = useCompose().available;
+  const keys: ReadonlyArray<readonly [string, string]> = [
     ["j / k", t("mail.keyNav")],
     ["s", t("mail.keyStar")],
     ["e", t("mail.keyArchive")],
-    ["r", t("mail.keyReply")],
-    ["c", t("mail.keyCompose")],
+    ...(writes
+      ? ([
+          ["r", t("mail.keyReply")],
+          ["c", t("mail.keyCompose")],
+        ] as const)
+      : []),
     ["/", t("mail.keySearch")],
   ];
   return (
@@ -906,7 +910,7 @@ function EmptyPane() {
         {keys.map(([key, label]) => (
           <div key={key} className="contents">
             <dt className="text-right">
-              <kbd className="rounded border border-border bg-card px-1.5 py-0.5 font-mono text-[11px] text-secondary-text">
+              <kbd className="rounded border border-border bg-card px-1.5 py-0.5 font-mono text-2xs text-secondary-text">
                 {key}
               </kbd>
             </dt>
