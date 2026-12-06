@@ -1,13 +1,20 @@
 import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
 import { EmailAddress } from "@mailworker/core";
+import type { Actor } from "@web/app/actors.server";
 import { Badge } from "@web/app/components/ui/badge";
 import { Button } from "@web/app/components/ui/button";
 import { Card } from "@web/app/components/ui/card";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@web/app/components/ui/dropdown-menu";
 import { Input } from "@web/app/components/ui/input";
-import { Table, TableBody, TableCell, TableRow } from "@web/app/components/ui/table";
-import { type MessageKey, useT } from "@web/app/i18n";
-import { formatAbsolute, formatRelative } from "@web/app/i18n/format";
+import type { MessageKey } from "@web/app/i18n";
+import { formatAbsolute, formatClock, formatRelative } from "@web/app/i18n/format";
 import { cn } from "@web/app/lib/utils";
 import { cva, type VariantProps } from "class-variance-authority";
 import {
@@ -15,20 +22,27 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   CopyIcon,
+  DownloadIcon,
+  MoreHorizontalIcon,
   PaperclipIcon,
   SearchIcon,
 } from "lucide-react";
 import { useState } from "react";
 import { Form, Link } from "react-router";
+import { useLocale, useTranslations } from "use-intl";
 
 export function When({
   value,
   className,
+  timeOnly,
 }: {
   value: Date | string | null;
   className?: string;
+  /** For a run of times on one day, where the date would only repeat. */
+  timeOnly?: boolean;
 }) {
-  const { t, locale } = useT();
+  const t = useTranslations();
+  const locale = useLocale();
   if (value === null) return <span className="text-hint">{t("common.dash")}</span>;
   const date = typeof value === "string" ? new Date(value) : value;
   return (
@@ -37,7 +51,7 @@ export function When({
       title={date.toISOString()}
       className={cn("text-secondary-text tabular-nums", className)}
     >
-      {formatAbsolute(locale, date)}
+      {timeOnly === true ? formatClock(locale, date) : formatAbsolute(locale, date)}
     </time>
   );
 }
@@ -45,11 +59,15 @@ export function When({
 export function Relative({
   value,
   className,
+  label,
 }: {
   value: Date | string | null;
   className?: string;
+  /** Wraps the relative time in a sentence, so word order follows the language. */
+  label?: (time: string) => string;
 }) {
-  const { t, locale } = useT();
+  const t = useTranslations();
+  const locale = useLocale();
   if (value === null) return <span className="text-hint">{t("common.dash")}</span>;
   const date = typeof value === "string" ? new Date(value) : value;
   return (
@@ -58,7 +76,7 @@ export function Relative({
       title={date.toISOString()}
       className={cn("text-secondary-text tabular-nums whitespace-nowrap", className)}
     >
-      {formatRelative(locale, date)}
+      {label === undefined ? formatRelative(locale, date) : label(formatRelative(locale, date))}
     </time>
   );
 }
@@ -152,12 +170,12 @@ function deliveryLabel(t: (key: MessageKey) => string, value: string): string {
 }
 
 export function StatusTag({ status }: { status: string }) {
-  const { t } = useT();
+  const t = useTranslations();
   return <Tag tone={DELIVERY_TONES[status] ?? "neutral"}>{deliveryLabel(t, status)}</Tag>;
 }
 
 export function Provenance({ trusted }: { trusted: boolean }) {
-  const { t } = useT();
+  const t = useTranslations();
 
   return (
     <span className="flex flex-wrap items-center gap-1.5">
@@ -169,7 +187,7 @@ export function Provenance({ trusted }: { trusted: boolean }) {
 }
 
 export function Live({ status }: { status: "connecting" | "live" | "offline" }) {
-  const { t } = useT();
+  const t = useTranslations();
   const label =
     status === "live"
       ? t("live.liveTitle")
@@ -205,13 +223,20 @@ export function Empty({
   icon,
   children,
   action,
+  compact,
 }: {
   icon?: React.ReactNode;
   children: React.ReactNode;
   action?: React.ReactNode;
+  compact?: boolean;
 }) {
   return (
-    <div className="flex flex-col items-center gap-3 px-4 py-16 text-center">
+    <div
+      className={cn(
+        "flex flex-col items-center gap-3 px-4 text-center",
+        compact === true ? "py-6" : "py-14",
+      )}
+    >
       {icon !== undefined && (
         <span className="flex size-10 items-center justify-center rounded-full bg-muted text-hint [&>svg]:size-5">
           {icon}
@@ -255,7 +280,7 @@ export function PageHeader({
       {back !== undefined && (
         <Link
           to={back.to}
-          className="mb-2.5 inline-flex items-center gap-1 text-[13px] text-secondary-text transition-colors hover:text-title"
+          className="mb-2.5 inline-flex items-center gap-1 text-sm text-secondary-text transition-colors hover:text-title"
         >
           <ChevronLeftIcon className="size-3.5" />
           {back.label}
@@ -285,7 +310,7 @@ export function SectionTitle({
     <div
       className={cn("mt-8 mb-3 flex flex-wrap items-center justify-between gap-3", className)}
     >
-      <h2 className="text-xs font-medium tracking-wider text-hint uppercase">{children}</h2>
+      <h2 className="text-2xs font-medium tracking-wider text-hint uppercase">{children}</h2>
       {actions !== undefined && <div className="flex items-center gap-2">{actions}</div>}
     </div>
   );
@@ -322,7 +347,7 @@ export function Fact({
   return (
     <>
       <dt className="text-secondary-text">{label}</dt>
-      <dd className={cn("m-0 min-w-0 break-words text-body", mono && "font-mono text-[13px]")}>
+      <dd className={cn("m-0 min-w-0 break-words text-body", mono && "font-mono text-sm")}>
         {children}
       </dd>
     </>
@@ -336,7 +361,7 @@ export function Mono({
   children: React.ReactNode;
   className?: string;
 }) {
-  return <span className={cn("font-mono text-[13px]", className)}>{children}</span>;
+  return <span className={cn("font-mono text-sm", className)}>{children}</span>;
 }
 
 export function Addresses({
@@ -348,7 +373,7 @@ export function Addresses({
   className?: string;
   bare?: boolean;
 }) {
-  const { t } = useT();
+  const t = useTranslations();
   const entries = EmailAddress.parseHeaderList(header);
   if (entries.length === 0) return <span className="text-hint">{t("common.dash")}</span>;
 
@@ -365,12 +390,12 @@ export function Addresses({
           key={`${index}-${entry.raw}`}
           className="inline-flex min-w-0 items-baseline gap-1.5"
         >
-          <span className="truncate font-mono text-[13px]">
+          <span className="truncate font-mono text-sm">
             {entry.address ?? entry.raw}
             {index < entries.length - 1 && <span className="text-hint">,</span>}
           </span>
           {bare !== true && entry.name !== null && (
-            <span className="truncate text-[13px] text-hint">{entry.name}</span>
+            <span className="truncate text-sm text-hint">{entry.name}</span>
           )}
         </span>
       ))}
@@ -426,7 +451,7 @@ export function TextLink({
 }
 
 const codeBlockVariants = cva(
-  "m-0 overflow-x-auto font-mono text-[13px] leading-relaxed whitespace-pre-wrap",
+  "m-0 overflow-x-auto font-mono text-sm leading-relaxed whitespace-pre-wrap",
   {
     variants: {
       variant: {
@@ -455,7 +480,7 @@ export function CodeBlock({
 export function Note({ className, children, ...props }: React.ComponentProps<"p">) {
   return (
     <p
-      className={cn("mt-3 max-w-prose text-[13px] leading-relaxed text-hint", className)}
+      className={cn("mt-3 max-w-prose text-sm leading-relaxed text-hint", className)}
       {...props}
     >
       {children}
@@ -464,7 +489,7 @@ export function Note({ className, children, ...props }: React.ComponentProps<"p"
 }
 
 export function Pager({ to }: { to: string }) {
-  const { t } = useT();
+  const t = useTranslations();
   return (
     <div className="mt-4 flex justify-center">
       <Button render={<Link to={to} />} variant="outline" size="sm">
@@ -478,18 +503,140 @@ export function ListCard({ children }: { children: React.ReactNode }) {
   return <Card className="overflow-hidden py-0">{children}</Card>;
 }
 
-/**
- * The cell a row is really about: what it is, and underneath in a quieter voice,
- * what tells it apart from the row above.
- *
- * Two lines rather than two columns because the second line is a recognition
- * aid, not a field — giving a preview or a recipient list its own column means
- * sizing a column for text with no natural width, and every listing then has to
- * truncate the thing the reader came to read.
- *
- * The whole block is the link. A row whose only navigable target is a few words
- * of subject makes the reader aim.
- */
+export const COLUMN = {
+  primary: "w-full max-w-0",
+  fit: "w-px whitespace-nowrap",
+} as const;
+
+export type RowAction = {
+  readonly label: string;
+  readonly icon?: React.ReactNode;
+  readonly destructive?: boolean;
+  readonly disabled?: boolean;
+} & ({ readonly to: string } | { readonly onSelect: () => void });
+
+export function RowActions({
+  label,
+  actions,
+}: {
+  label: string;
+  actions: readonly RowAction[];
+}) {
+  const safe = actions.filter((action) => action.destructive !== true);
+  const destructive = actions.filter((action) => action.destructive === true);
+  if (actions.length === 0) return null;
+
+  const item = (action: RowAction) => (
+    <DropdownMenuItem
+      key={action.label}
+      disabled={action.disabled === true}
+      className={action.destructive === true ? "text-danger focus:text-danger" : undefined}
+      {...("to" in action ? { render: <Link to={action.to} /> } : { onClick: action.onSelect })}
+    >
+      {action.icon}
+      {action.label}
+    </DropdownMenuItem>
+  );
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={label}
+            className="text-hint hover:text-title"
+          />
+        }
+      >
+        <MoreHorizontalIcon className="size-4" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-auto min-w-44">
+        {safe.map(item)}
+        {safe.length > 0 && destructive.length > 0 && <DropdownMenuSeparator />}
+        {destructive.map(item)}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+const BANNER_TONE = {
+  success: "border-success-border bg-success-bg [&_[data-slot=banner-icon]]:text-success",
+  warning: "border-warning-border bg-warning-bg [&_[data-slot=banner-icon]]:text-warning",
+  danger: "border-danger-border bg-danger-bg [&_[data-slot=banner-icon]]:text-danger",
+  info: "border-info-border bg-info-bg [&_[data-slot=banner-icon]]:text-info",
+  neutral: "border-border bg-card [&_[data-slot=banner-icon]]:text-hint",
+} as const satisfies Record<Tone, string>;
+
+export function StatusBanner({
+  tone,
+  icon,
+  title,
+  children,
+  actions,
+  className,
+}: {
+  tone: Tone;
+  icon: React.ReactNode;
+  title: React.ReactNode;
+  children?: React.ReactNode;
+  actions?: React.ReactNode;
+  className?: string;
+}) {
+  return (
+    <div
+      role="status"
+      className={cn(
+        "mb-6 flex items-start gap-3 rounded-lg border px-4 py-3",
+        BANNER_TONE[tone],
+        className,
+      )}
+    >
+      <span data-slot="banner-icon" className="mt-0.5 shrink-0 [&>svg]:size-4">
+        {icon}
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="m-0 text-sm font-medium text-title">{title}</p>
+        {children !== undefined && (
+          <div className="mt-0.5 text-sm leading-relaxed text-secondary-text">{children}</div>
+        )}
+      </div>
+      {actions !== undefined && (
+        <div className="flex shrink-0 items-center gap-2">{actions}</div>
+      )}
+    </div>
+  );
+}
+
+export function CopyValue({ value, label }: { value: string; label: string }) {
+  const [copied, setCopied] = useState(false);
+  const t = useTranslations();
+
+  return (
+    <div className="flex items-start gap-2 rounded-md border border-border bg-muted py-1.5 pr-1.5 pl-3">
+      <code className="min-w-0 flex-1 py-0.5 font-mono text-xs leading-relaxed break-all text-body">
+        {value}
+      </code>
+      <Button
+        variant="ghost"
+        size="icon-xs"
+        aria-label={label}
+        title={copied ? t("common.copied") : label}
+        onClick={() => {
+          void navigator.clipboard.writeText(value).then(() => {
+            setCopied(true);
+            setTimeout(() => setCopied(false), 1500);
+          });
+        }}
+        className="shrink-0 text-hint hover:text-title"
+      >
+        {copied ? <CheckIcon className="text-success" /> : <CopyIcon />}
+      </Button>
+    </div>
+  );
+}
+
 export function PrimaryCell({
   to,
   title,
@@ -512,7 +659,7 @@ export function PrimaryCell({
         {title}
       </div>
       {secondary !== undefined && (
-        <div className="mt-0.5 truncate text-[13px] text-hint">{secondary}</div>
+        <div className="mt-0.5 truncate text-sm text-hint">{secondary}</div>
       )}
     </Link>
   );
@@ -537,9 +684,7 @@ export function KeyFact({
 }) {
   return (
     <div className={cn("min-w-0", className)}>
-      <dt className="mb-1 text-[11px] font-medium tracking-wider text-hint uppercase">
-        {label}
-      </dt>
+      <dt className="mb-1 text-2xs font-medium tracking-wider text-hint uppercase">{label}</dt>
       <dd className="m-0 min-w-0 truncate text-sm text-title">{children}</dd>
     </div>
   );
@@ -547,7 +692,7 @@ export function KeyFact({
 
 export function CopyButton({ value, label }: { value: string; label: string }) {
   const [copied, setCopied] = useState(false);
-  const { t } = useT();
+  const t = useTranslations();
 
   return (
     <Button
@@ -561,7 +706,7 @@ export function CopyButton({ value, label }: { value: string; label: string }) {
           setTimeout(() => setCopied(false), 1500);
         });
       }}
-      className="h-auto max-w-full gap-1.5 rounded-control border-border bg-muted px-2 py-1 font-mono text-[12px] font-normal text-secondary-text hover:text-title"
+      className="h-auto max-w-full gap-1.5 rounded-control border-border bg-muted px-2 py-1 font-mono text-xs font-normal text-secondary-text hover:text-title"
     >
       <span className="truncate">{value}</span>
       {copied ? (
@@ -589,14 +734,14 @@ export function SearchForm({
   keep?: Readonly<Record<string, string | null>>;
   children?: React.ReactNode;
 }) {
-  const { t } = useT();
+  const t = useTranslations();
 
   return (
-    <Form method="get" action={action} className="flex flex-1 flex-wrap items-center gap-2">
+    <Form method="get" action={action} className="flex flex-wrap items-center gap-2">
       {Object.entries(keep ?? {}).map(([name, kept]) =>
         kept === null ? null : <input key={name} type="hidden" name={name} value={kept} />,
       )}
-      <div className="relative min-w-56 flex-1 sm:max-w-sm">
+      <div className="relative w-64">
         <SearchIcon className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-hint" />
         <Input
           name="q"
@@ -626,7 +771,7 @@ export function Toolbar({ children }: { children: React.ReactNode }) {
 
 export function FilterTabs({ children }: { children: React.ReactNode }) {
   return (
-    <div className="mb-4 flex gap-1 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+    <div className="flex gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       {children}
     </div>
   );
@@ -635,10 +780,12 @@ export function FilterTabs({ children }: { children: React.ReactNode }) {
 export function FilterTab({
   to,
   active,
+  count,
   children,
 }: {
   to: string;
   active: boolean;
+  count?: number;
   children: React.ReactNode;
 }) {
   return (
@@ -652,73 +799,121 @@ export function FilterTab({
       )}
     >
       {children}
+      {count !== undefined && count > 0 && (
+        <span className="text-xs font-normal text-hint tabular-nums">{count}</span>
+      )}
     </Button>
   );
 }
 
-export interface TimelineEvent {
+export interface TimelineStep {
   readonly id: string;
-  readonly type: string;
-  readonly terminal: boolean;
-  readonly occurredAt: Date | string;
-  readonly recipient: string | null;
-  readonly smtpCode: string | null;
-  readonly smtpResponse: string | null;
+  readonly tone: Tone;
+  readonly title: React.ReactNode;
+  readonly at: Date | string | null;
+  readonly detail?: React.ReactNode;
+  /** A step that has not happened yet. */
+  readonly pending?: boolean;
 }
 
-/**
- * What happened to a send, in the provider's own words.
- *
- * The node carries the event's tone rather than a uniform grey dot: on a page
- * whose reason for existing is usually a failure, the shape of the history —
- * three retries then a bounce — should be readable before any of it is.
- *
- * Every event is shown, including ones the state machine refused as out of order
- * or post-terminal. Such an event did not change the delivery, but it is still a
- * fact about what the provider said, and someone reading this page is usually
- * reading it *because* that fact is the answer.
- */
-export function Timeline({ events }: { events: readonly TimelineEvent[] }) {
-  const { t } = useT();
+const SCOPE_LABEL = {
+  "inbox:read": "scope.inboxRead",
+  "inbox:write": "scope.inboxWrite",
+  "message:read": "scope.messageRead",
+  "message:send": "scope.messageSend",
+  "message:inject": "scope.messageInject",
+  "message:approve": "scope.messageApprove",
+  admin: "scope.admin",
+} as const satisfies Record<string, MessageKey>;
 
+/** A permission in words, with the API name beside it for people writing code. */
+export function ScopeLabel({ scope }: { scope: string }) {
+  const t = useTranslations();
+  const key = SCOPE_LABEL[scope as keyof typeof SCOPE_LABEL];
+  return (
+    <span className="inline-flex items-baseline gap-1.5">
+      <span>{key === undefined ? scope : t(key)}</span>
+      {key !== undefined && <span className="font-mono text-xs text-hint">{scope}</span>}
+    </span>
+  );
+}
+
+export function useActorLabel(): (actor: Actor) => string {
+  const t = useTranslations();
+  return (actor) => {
+    switch (actor.kind) {
+      case "admin":
+        return t("actor.admin");
+      case "system":
+        return t("actor.system");
+      case "key":
+        return actor.name;
+      default:
+        return actor.raw;
+    }
+  };
+}
+
+export function deliveryTone(type: string): Tone {
+  return DELIVERY_TONES[type] ?? "neutral";
+}
+
+function sameDay(a: Date | string, b: Date | string | null): boolean {
+  if (b === null) return false;
+  return new Date(a).toISOString().slice(0, 10) === new Date(b).toISOString().slice(0, 10);
+}
+
+export function Timeline({ steps }: { steps: readonly TimelineStep[] }) {
   return (
     <ol className="m-0 list-none p-4">
-      {events.map((event, index) => (
-        <li key={event.id} className="relative flex gap-3.5 pb-5 last:pb-0">
-          {/* The rail stops at the last node rather than running past it, so the
-              timeline reads as ended rather than as still loading. */}
-          {index < events.length - 1 && (
+      {steps.map((step, index) => (
+        <li key={step.id} className="relative flex gap-3.5 pb-5 last:pb-0">
+          {index < steps.length - 1 && (
             <span
               aria-hidden="true"
-              className="absolute top-6 bottom-0 left-[11px] w-px bg-border"
+              className={cn(
+                "absolute top-6 bottom-0 left-[11px] w-px",
+                steps[index + 1]?.pending === true
+                  ? "border-l border-dashed border-border"
+                  : "bg-border",
+              )}
             />
           )}
           <span
             aria-hidden="true"
             className={cn(
-              "relative mt-0.5 flex size-[23px] shrink-0 items-center justify-center rounded-full border",
-              toneVariants({ tone: DELIVERY_TONES[event.type] ?? "neutral" }),
+              "relative mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full border",
+              step.pending === true
+                ? "border-dashed border-border bg-card text-hint"
+                : toneVariants({ tone: step.tone }),
             )}
           >
-            <span className="size-1.5 rounded-full bg-current" />
+            {step.pending !== true && <span className="size-1.5 rounded-full bg-current" />}
           </span>
-          <div className="flex min-w-0 flex-1 flex-col gap-1 pt-0.5">
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5 pt-0.5">
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-              <span className="font-medium text-sm text-title">
-                {deliveryLabel(t, event.type)}
+              <span
+                className={cn(
+                  "text-sm",
+                  step.pending === true ? "text-hint" : "font-medium text-title",
+                )}
+              >
+                {step.title}
               </span>
-              <When value={event.occurredAt} className="text-[13px]" />
-              {event.terminal && (
-                <span className="text-[11px] tracking-wider text-hint uppercase">
-                  {t("delivery.terminal")}
-                </span>
+              {step.at !== null && (
+                <When
+                  value={step.at}
+                  className="text-xs"
+                  timeOnly={sameDay(
+                    step.at,
+                    steps.slice(0, index).findLast((s) => s.at !== null)?.at ?? null,
+                  )}
+                />
               )}
             </div>
-            {(event.recipient !== null || event.smtpResponse !== null) && (
-              <div className="min-w-0 text-[13px] break-words text-secondary-text">
-                {event.recipient !== null && <Mono>{event.recipient} </Mono>}
-                {event.smtpCode !== null && <>[{event.smtpCode}] </>}
-                {event.smtpResponse}
+            {step.detail !== undefined && step.detail !== null && (
+              <div className="min-w-0 text-sm break-words text-secondary-text">
+                {step.detail}
               </div>
             )}
           </div>
@@ -728,46 +923,32 @@ export function Timeline({ events }: { events: readonly TimelineEvent[] }) {
   );
 }
 
-export interface AttachmentRow {
+export interface AttachmentChip {
   readonly key: string;
   readonly filename: string;
-  readonly mime: string;
   readonly bytes: number;
-  /**
-   * Absent for outbound, where the bytes live in the payload blob and a route to
-   * stream them back out would be a second way to read message content whose
-   * only user is this table. The manifest is what answers "did the invoice go
-   * with it".
-   */
-  readonly href?: string;
+  readonly href: string;
 }
 
-export function AttachmentList({ items }: { items: readonly AttachmentRow[] }) {
+export function Attachments({ items }: { items: readonly AttachmentChip[] }) {
   return (
-    <Table>
-      <TableBody>
-        {items.map((attachment) => (
-          <TableRow key={attachment.key}>
-            <TableCell>
-              {attachment.href === undefined ? (
-                <span className="flex items-center gap-2">
-                  <PaperclipIcon className="size-3.5 shrink-0 text-hint" />
-                  {attachment.filename}
-                </span>
-              ) : (
-                <TextLink render={<Link to={attachment.href} />} variant="quiet">
-                  <PaperclipIcon className="text-hint" />
-                  {attachment.filename}
-                </TextLink>
-              )}
-            </TableCell>
-            <TableCell className="text-secondary-text">{attachment.mime}</TableCell>
-            <TableCell className="text-right">
+    <ul className="m-0 flex list-none flex-wrap gap-2 border-t border-border p-3">
+      {items.map((attachment) => (
+        <li key={attachment.key}>
+          <a
+            href={attachment.href}
+            download
+            className="flex items-center gap-2 rounded-control border border-border px-2.5 py-1.5 text-sm text-body hover:bg-hover"
+          >
+            <PaperclipIcon className="size-3.5 text-hint" />
+            <span className="max-w-56 truncate">{attachment.filename}</span>
+            <span className="text-xs text-hint">
               <Bytes value={attachment.bytes} />
-            </TableCell>
-          </TableRow>
-        ))}
-      </TableBody>
-    </Table>
+            </span>
+            <DownloadIcon className="size-3.5 text-hint" />
+          </a>
+        </li>
+      ))}
+    </ul>
   );
 }

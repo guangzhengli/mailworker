@@ -1,10 +1,11 @@
-import { errorMessage, isErrorCode, useT } from "@web/app/i18n";
+import { isErrorCode } from "@web/app/i18n";
 import { cn } from "@web/app/lib/utils";
 import { labelTone } from "@web/app/mail";
 import { XIcon } from "lucide-react";
 import { useEffect } from "react";
 import { useFetcher } from "react-router";
 import { toast } from "sonner";
+import { useTranslations } from "use-intl";
 
 export type MailActionResult =
   | { readonly ok: true }
@@ -21,18 +22,18 @@ export interface MessageChange {
 /** One fetcher per caller; every mutation of message state goes through here. */
 export function useMessageUpdater() {
   const fetcher = useFetcher<MailActionResult>();
-  const { t, locale } = useT();
+  const t = useTranslations();
 
   useEffect(() => {
     const result = fetcher.data;
     if (fetcher.state !== "idle" || result === undefined || !("error" in result)) return;
     toast.error(
       isErrorCode(result.error.code)
-        ? errorMessage(locale, result.error.code)
+        ? t(`errors.${result.error.code}`)
         : t("mail.updateFailed"),
       { description: result.error.message },
     );
-  }, [fetcher.data, fetcher.state, locale, t]);
+  }, [fetcher.data, fetcher.state, t]);
 
   return {
     busy: fetcher.state !== "idle",
@@ -64,9 +65,9 @@ export function useMessageUpdater() {
 }
 
 export function LabelChip({ name, onRemove }: { name: string; onRemove?: () => void }) {
-  const { t } = useT();
+  const t = useTranslations();
   return (
-    <span className="inline-flex h-5 max-w-40 items-center gap-1 rounded-full bg-muted px-2 text-xs text-body">
+    <span className="inline-flex h-5 max-w-40 items-center gap-1 rounded-sm bg-muted px-1.5 text-xs text-body">
       <span
         aria-hidden="true"
         className={cn("size-1.5 shrink-0 rounded-full", labelTone(name))}
