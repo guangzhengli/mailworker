@@ -1,6 +1,5 @@
 import { isDomainError, Ulid } from "@mailworker/core";
 import { can, page } from "@web/app/auth";
-import { type AnimatedIconHandle, DeleteIcon, PlusIcon } from "@web/app/components/icons";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -10,7 +9,6 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-  AlertDialogTrigger,
 } from "@web/app/components/ui/alert-dialog";
 import { Button } from "@web/app/components/ui/button";
 import { Checkbox } from "@web/app/components/ui/checkbox";
@@ -41,9 +39,12 @@ import {
   TableHeader,
   TableRow,
 } from "@web/app/components/ui/table";
-import { localeFromMatches, translate, useT } from "@web/app/i18n";
+import { localeFromMatches, type MessageKey, translator } from "@web/app/i18n";
+import { cn } from "@web/app/lib/utils";
 import { mailHref } from "@web/app/mail";
+import type { ShellData } from "@web/app/routes/shell";
 import {
+  COLUMN,
   Empty,
   FilterTab,
   FilterTabs,
@@ -52,18 +53,17 @@ import {
   PageHeader,
   Pager,
   Relative,
-  Tag,
-  TextLink,
-  When,
+  RowActions,
 } from "@web/app/ui";
-import { BellIcon, BellOffIcon, MailboxIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
-import { Form, Link, useFetcher, useNavigation } from "react-router";
+import { BellIcon, BellOffIcon, MailboxIcon, PlusIcon, Trash2Icon } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Form, Link, useFetcher, useNavigation, useRouteLoaderData } from "react-router";
 import { toast } from "sonner";
-import type { Route } from "./+types/inboxes";
+import { useTranslations } from "use-intl";
+import type { Route } from "./+types/addresses";
 
 export const meta: Route.MetaFunction = ({ matches }) => [
-  { title: translate(localeFromMatches(matches), "inboxes.pageTitle") },
+  { title: translator(localeFromMatches(matches))("inboxes.pageTitle") },
 ];
 
 export async function loader({ context, request }: Route.LoaderArgs) {
@@ -71,23 +71,19 @@ export async function loader({ context, request }: Route.LoaderArgs) {
     const url = new URL(request.url);
     const cursor = url.searchParams.get("cursor");
 
-    const rawKind = url.searchParams.get("kind");
-    const kind: "persistent" | "ephemeral" | null =
-      rawKind === "persistent" || rawKind === "ephemeral" ? rawKind : null;
-    const muted = kind === "persistent" && url.searchParams.get("muted") === "1";
+    const raw = url.searchParams.get("view");
+    const view: AddressView = isAddressView(raw) ? raw : "inbox";
 
     const page = await services.mailbox.listInboxes(caller, {
       includeExpired: url.searchParams.get("expired") === "1",
-      ...(kind === null ? {} : { kind }),
-      ...(muted ? { muted } : {}),
+      ...VIEW_QUERY[view],
       ...(cursor === null ? {} : { cursor: Ulid.parse(cursor) }),
     });
 
     return {
       inboxes: page.items,
       cursor: page.cursor,
-      kind,
-      muted,
+      view,
       includeExpired: url.searchParams.get("expired") === "1",
       mayCreate: can(caller, "inbox:write"),
       domains: await services.mailbox.listDomains(caller),
@@ -144,14 +140,6 @@ export async function action({ context, request }: Route.ActionArgs) {
   });
 }
 
-/**
- * Creating an address, in a dialog.
- *
- * It used to be a seven-control form pinned above the table, on a page whose
- * usual reason for being open is to look something up. A form that is only
- * needed occasionally but is always on screen pushes the content down the page
- * every single visit, which is the trade the wrong way round.
- */
 function NewInbox({
   domains,
   taken,
@@ -163,7 +151,6 @@ function NewInbox({
   created: string | null;
   busy: boolean;
 }) {
-  const plus = useRef<AnimatedIconHandle>(null);
   const [open, setOpen] = useState(false);
   const [kind, setKind] = useState<"persistent" | "ephemeral">("persistent");
   const [watched, setWatched] = useState(true);
@@ -174,7 +161,7 @@ function NewInbox({
     setKind("persistent");
     setWatched(true);
   }, [created]);
-  const { t } = useT();
+  const t = useTranslations();
 
   // Reopened by the failed submission itself, so the address that was rejected
   // is still in the field with the error beside it.
@@ -184,16 +171,8 @@ function NewInbox({
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger
-        render={
-          <Button
-            size="sm"
-            onMouseEnter={() => plus.current?.startAnimation()}
-            onMouseLeave={() => plus.current?.stopAnimation()}
-          />
-        }
-      >
-        <PlusIcon ref={plus} size={16} />
+      <DialogTrigger render={<Button size="sm" />}>
+        <PlusIcon className="size-4" />
         {t("inboxes.create")}
       </DialogTrigger>
       <DialogContent>
@@ -321,44 +300,134 @@ function NewInbox({
   );
 }
 
-/**
- * Deleting an inbox drops its messages, and the old one-click button sat in the
- * same column position on every row — so the miss that lands on the wrong row is
- * silent and unrecoverable. The confirmation names the address it is about to
- * destroy, which is the part that makes it a check rather than a speed bump.
- */
-function DeleteInbox({ id, address, busy }: { id: string; address: string; busy: boolean }) {
-  const icon = useRef<AnimatedIconHandle>(null);
-  const { t, rich } = useT();
+type InboxRow = Route.ComponentProps["loaderData"]["inboxes"][number];
+
+function AddressRow({
+  inbox,
+  editable,
+  busy,
+}: {
+  inbox: InboxRow;
+  editable: boolean;
+  busy: boolean;
+}) {
+  const t = useTranslations();
+  const fetcher = useFetcher();
+  const [confirming, setConfirming] = useState(false);
+  const pending = fetcher.formData?.get("muted");
+  const muted = pending === undefined || pending === null ? inbox.muted : pending === "1";
 
   return (
-    <AlertDialog>
-      <AlertDialogTrigger
-        render={
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={t("inboxes.deleteAria", { address })}
-            className="text-hint hover:text-danger"
-            onMouseEnter={() => icon.current?.startAnimation()}
-            onMouseLeave={() => icon.current?.stopAnimation()}
+    <TableRow>
+      <TableCell className={COLUMN.primary}>
+        <Link
+          to={mailHref({ view: "all", inbox: inbox.id })}
+          className="block truncate font-mono text-sm text-title hover:text-primary hover:underline"
+        >
+          {inbox.address}
+        </Link>
+        <div className="mt-0.5 flex items-center gap-1.5 truncate text-sm text-hint">
+          <span>
+            {inbox.kind === "persistent"
+              ? t("inboxes.kindPersistent")
+              : t("inboxes.kindEphemeral")}
+          </span>
+          {inbox.expiresAt !== null && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span>
+                <Relative
+                  value={inbox.expiresAt}
+                  className="text-hint"
+                  label={(time) => t("inboxes.expiresIn", { time })}
+                />
+              </span>
+            </>
+          )}
+          {muted && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span className="inline-flex items-center gap-1">
+                <BellOffIcon className="size-3" />
+                {t("inboxes.muted")}
+              </span>
+            </>
+          )}
+        </div>
+      </TableCell>
+      <TableCell className={COLUMN.fit}>
+        <Relative value={inbox.createdAt} />
+      </TableCell>
+      {editable && (
+        <TableCell className={cn(COLUMN.fit, "text-right")}>
+          <RowActions
+            label={t("inboxes.actions", { address: inbox.address })}
+            actions={[
+              ...(inbox.kind === "persistent"
+                ? [
+                    {
+                      label: muted ? t("mail.unmute") : t("mail.mute"),
+                      icon: muted ? <BellIcon /> : <BellOffIcon />,
+                      disabled: busy || fetcher.state !== "idle",
+                      onSelect: () =>
+                        fetcher.submit(
+                          { intent: "mute", id: inbox.id, muted: muted ? "0" : "1" },
+                          { method: "post" },
+                        ),
+                    },
+                  ]
+                : []),
+              {
+                label: t("inboxes.deleteConfirm"),
+                icon: <Trash2Icon />,
+                destructive: true,
+                onSelect: () => setConfirming(true),
+              },
+            ]}
           />
-        }
-      >
-        <DeleteIcon ref={icon} size={16} />
-      </AlertDialogTrigger>
+          <DeleteInboxDialog
+            open={confirming}
+            onOpenChange={setConfirming}
+            id={inbox.id}
+            address={inbox.address}
+            busy={busy}
+          />
+        </TableCell>
+      )}
+    </TableRow>
+  );
+}
+
+function DeleteInboxDialog({
+  open,
+  onOpenChange,
+  id,
+  address,
+  busy,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  id: string;
+  address: string;
+  busy: boolean;
+}) {
+  const t = useTranslations();
+
+  return (
+    <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>{t("inboxes.deleteTitle")}</AlertDialogTitle>
           <AlertDialogDescription>
-            {rich("inboxes.deleteBody", {
-              address: <Mono className="text-body">{address}</Mono>,
+            {t.rich("inboxes.deleteBody", {
+              address,
+              mono: (chunks) => <Mono className="text-body">{chunks}</Mono>,
             })}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
-          <Form method="post">
+          <Form method="post" onSubmit={() => onOpenChange(false)}>
             <input type="hidden" name="intent" value="delete" />
             <input type="hidden" name="id" value={id} />
             <AlertDialogAction
@@ -379,13 +448,14 @@ export default function Inboxes({ loaderData, actionData }: Route.ComponentProps
   const busy = useNavigation().state !== "idle";
   const created = actionData?.created ?? null;
   const taken = actionData?.taken ?? null;
-  const { t, rich } = useT();
+  const t = useTranslations();
+  const shell = useRouteLoaderData<ShellData>("routes/shell");
+  const viewCounts = {
+    inbox: shell?.addresses.length ?? 0,
+    muted: shell?.counts.mutedPersistentInboxes ?? 0,
+    temporary: shell?.counts.activeEphemeralInboxes ?? 0,
+  };
 
-  /**
-   * The new row appears in the table by itself, so the toast is not what tells
-   * you it worked — it is what puts the generated address somewhere you can
-   * read it without hunting for the row that just moved.
-   */
   useEffect(() => {
     if (created !== null) toast.success(t("inboxes.created"), { description: created });
   }, [created, t]);
@@ -398,22 +468,16 @@ export default function Inboxes({ loaderData, actionData }: Route.ComponentProps
         )}
       </PageHeader>
 
-      <div className="flex flex-wrap items-start justify-between gap-x-4">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <FilterTabs>
-          {(
-            [
-              [null, false, "inboxes.kindAll"],
-              ["persistent", false, "inboxes.kindPersistent"],
-              ["persistent", true, "inboxes.kindMuted"],
-              ["ephemeral", false, "inboxes.kindEphemeral"],
-            ] as const
-          ).map(([kind, muted, label]) => (
+          {ADDRESS_VIEWS.map((view) => (
             <FilterTab
-              key={label}
-              to={inboxesHref({ kind, muted, expired: loaderData.includeExpired })}
-              active={loaderData.kind === kind && loaderData.muted === muted}
+              key={view}
+              to={inboxesHref({ view, expired: loaderData.includeExpired })}
+              active={loaderData.view === view}
+              {...(view === "all" ? {} : { count: viewCounts[view] })}
             >
-              {t(label)}
+              {t(VIEW_LABEL[view])}
             </FilterTab>
           ))}
         </FilterTabs>
@@ -421,8 +485,7 @@ export default function Inboxes({ loaderData, actionData }: Route.ComponentProps
           render={
             <Link
               to={inboxesHref({
-                kind: loaderData.kind,
-                muted: loaderData.muted,
+                view: loaderData.view,
                 expired: !loaderData.includeExpired,
               })}
             />
@@ -437,62 +500,25 @@ export default function Inboxes({ loaderData, actionData }: Route.ComponentProps
       <ListCard>
         {loaderData.inboxes.length === 0 ? (
           <Empty icon={<MailboxIcon />}>
-            {rich("inboxes.empty", { command: <Mono>mailworker inbox create</Mono> })}
+            {t.rich("inboxes.empty", { mono: (chunks) => <Mono>{chunks}</Mono> })}
           </Empty>
         ) : (
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>{t("field.address")}</TableHead>
-                <TableHead className="w-32">{t("field.kind")}</TableHead>
-                <TableHead className="w-36">{t("inboxes.inInbox")}</TableHead>
-                <TableHead className="w-40">{t("field.expires")}</TableHead>
-                <TableHead className="w-44">{t("field.created")}</TableHead>
-                <TableHead className="w-px" />
+                <TableHead className={COLUMN.primary}>{t("field.address")}</TableHead>
+                <TableHead className={COLUMN.fit}>{t("field.created")}</TableHead>
+                {loaderData.mayCreate && <TableHead className={COLUMN.fit} />}
               </TableRow>
             </TableHeader>
             <TableBody>
               {loaderData.inboxes.map((inbox) => (
-                <TableRow key={inbox.id}>
-                  {/* The address links to its mail, not to a page about itself.
-                      An address has no detail worth a page — what someone wants
-                      after finding the row is to read what came to it. */}
-                  <TableCell className="max-w-0 truncate">
-                    <TextLink
-                      render={<Link to={mailHref({ view: "all", inbox: inbox.id })} />}
-                      variant="quiet"
-                      className="font-mono text-[13px]"
-                    >
-                      {inbox.address}
-                    </TextLink>
-                  </TableCell>
-                  <TableCell>
-                    <Tag tone={inbox.kind === "persistent" ? "info" : "neutral"}>
-                      {inbox.kind === "persistent"
-                        ? t("inboxes.kindPersistent")
-                        : t("inboxes.kindEphemeral")}
-                    </Tag>
-                  </TableCell>
-                  <TableCell>
-                    <MuteToggle
-                      id={inbox.id}
-                      muted={inbox.muted}
-                      editable={loaderData.mayCreate}
-                      busy={busy}
-                    />
-                  </TableCell>
-                  <TableCell>
-                    <Relative value={inbox.expiresAt} />
-                  </TableCell>
-                  <TableCell>
-                    <When value={inbox.createdAt} />
-                  </TableCell>
-                  <TableCell className="text-right">
-                    {loaderData.mayCreate && (
-                      <DeleteInbox id={inbox.id} address={inbox.address} busy={busy} />
-                    )}
-                  </TableCell>
-                </TableRow>
+                <AddressRow
+                  key={inbox.id}
+                  inbox={inbox}
+                  editable={loaderData.mayCreate}
+                  busy={busy}
+                />
               ))}
             </TableBody>
           </Table>
@@ -502,8 +528,7 @@ export default function Inboxes({ loaderData, actionData }: Route.ComponentProps
       {loaderData.cursor !== null && (
         <Pager
           to={inboxesHref({
-            kind: loaderData.kind,
-            muted: loaderData.muted,
+            view: loaderData.view,
             expired: loaderData.includeExpired,
             cursor: loaderData.cursor,
           })}
@@ -513,61 +538,44 @@ export default function Inboxes({ loaderData, actionData }: Route.ComponentProps
   );
 }
 
+const ADDRESS_VIEWS = ["inbox", "muted", "temporary", "all"] as const;
+type AddressView = (typeof ADDRESS_VIEWS)[number];
+
+function isAddressView(value: string | null): value is AddressView {
+  return value !== null && (ADDRESS_VIEWS as readonly string[]).includes(value);
+}
+
+/** Each view but "all" is one sidebar group, so every address sits in exactly one. */
+const VIEW_QUERY = {
+  inbox: { kind: "persistent", muted: false },
+  muted: { kind: "persistent", muted: true },
+  temporary: { kind: "ephemeral" },
+  all: {},
+} as const satisfies Record<
+  AddressView,
+  { kind?: "persistent" | "ephemeral"; muted?: boolean }
+>;
+
+const VIEW_LABEL = {
+  inbox: "inboxes.viewInbox",
+  muted: "inboxes.kindMuted",
+  temporary: "inboxes.kindEphemeral",
+  all: "inboxes.kindAll",
+} as const satisfies Record<AddressView, MessageKey>;
+
 function inboxesHref({
-  kind,
-  muted = false,
+  view,
   expired,
   cursor,
 }: {
-  kind: "persistent" | "ephemeral" | null;
-  muted?: boolean;
+  view: AddressView;
   expired: boolean;
   cursor?: string | null;
 }): string {
   const params = new URLSearchParams();
-  if (kind !== null) params.set("kind", kind);
-  if (muted) params.set("muted", "1");
+  if (view !== "inbox") params.set("view", view);
   if (expired) params.set("expired", "1");
   if (cursor !== undefined && cursor !== null) params.set("cursor", cursor);
   const query = params.toString();
-  return query === "" ? "/inboxes" : `/inboxes?${query}`;
-}
-
-function MuteToggle({
-  id,
-  muted,
-  editable,
-  busy,
-}: {
-  id: string;
-  muted: boolean;
-  editable: boolean;
-  busy: boolean;
-}) {
-  const { t } = useT();
-  const fetcher = useFetcher();
-  const pending = fetcher.formData?.get("muted");
-  const shown = pending === undefined || pending === null ? muted : pending === "1";
-  const label = shown ? t("inboxes.muted") : t("inboxes.watched");
-  if (!editable) {
-    return <span className="text-[13px] text-secondary-text">{label}</span>;
-  }
-  return (
-    <fetcher.Form method="post">
-      <input type="hidden" name="intent" value="mute" />
-      <input type="hidden" name="id" value={id} />
-      <input type="hidden" name="muted" value={shown ? "0" : "1"} />
-      <Button
-        type="submit"
-        variant="ghost"
-        size="xs"
-        disabled={busy || fetcher.state !== "idle"}
-        title={shown ? t("mail.unmuteHint") : t("mail.muteHint")}
-        className={shown ? "text-hint" : "text-body"}
-      >
-        {shown ? <BellOffIcon /> : <BellIcon />}
-        {label}
-      </Button>
-    </fetcher.Form>
-  );
+  return query === "" ? "/settings/addresses" : `/settings/addresses?${query}`;
 }

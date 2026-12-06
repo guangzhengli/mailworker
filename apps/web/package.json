@@ -13,6 +13,7 @@
     "deploy:plain": "vite build && wrangler deploy",
     "test": "vitest run",
     "test:watch": "vitest",
+    "lint:ui": "tsx scripts/check-ui.ts",
     "typecheck": "wrangler types && react-router typegen && tsc --noEmit && tsc --noEmit -p tsconfig.node.json",
     "seed": "tsx scripts/seed.ts",
     "db:generate": "drizzle-kit generate",

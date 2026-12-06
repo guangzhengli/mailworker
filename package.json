@@ -14,9 +14,9 @@
     "ship": "pnpm --filter @mailworker/web ship",
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck",
-    "lint": "biome ci .",
+    "lint": "biome ci . && pnpm --filter @mailworker/web lint:ui",
     "format": "biome check --write .",
-    "check": "biome ci . && pnpm -r typecheck && pnpm -r test"
+    "check": "biome ci . && pnpm --filter @mailworker/web lint:ui && pnpm -r typecheck && pnpm -r test"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.5.5",

@@ -1,58 +1,28 @@
-import type { AccountMode } from "@mailworker/core";
-import { can, page } from "@web/app/auth";
+import { describeActor } from "@web/app/actors.server";
+import { page } from "@web/app/auth";
 import { Button } from "@web/app/components/ui/button";
-import { Card, CardContent } from "@web/app/components/ui/card";
-import { Input } from "@web/app/components/ui/input";
-import { Label } from "@web/app/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@web/app/components/ui/select";
-import { LOCALES, localeFromMatches, type MessageKey, translate, useT } from "@web/app/i18n";
+import { Card } from "@web/app/components/ui/card";
+import { LOCALES, localeFromMatches, type MessageKey, translator } from "@web/app/i18n";
 import { LOCALE_NAMES, useLocaleSwitch } from "@web/app/i18n/switch";
 import { cn } from "@web/app/lib/utils";
 import { type Theme, useTheme } from "@web/app/theme";
-import { Mono, Note, PageHeader, SectionTitle, Tag } from "@web/app/ui";
-import { ArrowRightIcon, MonitorIcon, MoonIcon, SunIcon } from "lucide-react";
-import { useEffect } from "react";
-import { Form, Link, useNavigation } from "react-router";
-import { toast } from "sonner";
+import { Mono, PageHeader, ScopeLabel, SectionTitle, Tag, useActorLabel } from "@web/app/ui";
+import { MonitorIcon, MoonIcon, SunIcon } from "lucide-react";
+import { Form } from "react-router";
+import { useTranslations } from "use-intl";
 import type { Route } from "./+types/settings";
 
 export const meta: Route.MetaFunction = ({ matches }) => [
-  { title: translate(localeFromMatches(matches), "settings.pageTitle") },
+  { title: translator(localeFromMatches(matches))("settings.pageTitle") },
 ];
 
 export async function loader({ context, request }: Route.LoaderArgs) {
-  return await page(context, request, async ({ caller, services }) => {
-    const admin = can(caller, "admin");
-    const environments = admin ? await services.identity.listEnvironments(caller) : [];
-
+  return await page(context, request, async ({ caller, container }) => {
     return {
-      subject: caller.subject,
+      actor: await describeActor(container, caller, caller.subject),
       scopes: caller.scopes,
       accountId: caller.accountId,
-      admin,
-      environments: environments.map((environment) => ({
-        id: environment.id,
-        name: environment.name,
-        mode: environment.mode,
-      })),
     };
-  });
-}
-
-export async function action({ context, request }: Route.ActionArgs) {
-  return await page(context, request, async ({ caller, services }) => {
-    const form = await request.formData();
-    const environment = await services.identity.createEnvironment(caller, {
-      env: String(form.get("env") ?? ""),
-      mode: String(form.get("mode") ?? "test") as AccountMode,
-    });
-    return { created: environment.name };
   });
 }
 
@@ -74,9 +44,7 @@ function Row({
       <div className="min-w-0">
         <div className="text-sm font-medium text-title">{label}</div>
         {description !== undefined && (
-          <p className="mt-0.5 max-w-prose text-[13px] leading-relaxed text-hint">
-            {description}
-          </p>
+          <p className="mt-0.5 max-w-prose text-sm leading-relaxed text-hint">{description}</p>
         )}
       </div>
       <div className="flex shrink-0 items-center gap-2">{children}</div>
@@ -88,7 +56,7 @@ function Segmented({ label, children }: { label: string; children: React.ReactNo
   return (
     <fieldset
       aria-label={label}
-      className="inline-flex items-center gap-0.5 rounded-full bg-muted p-0.5"
+      className="inline-flex items-center gap-0.5 rounded-control bg-muted p-0.5"
     >
       {children}
     </fieldset>
@@ -107,9 +75,9 @@ function Segment({
       size="sm"
       aria-pressed={active}
       className={cn(
-        "gap-1.5 rounded-full px-3 text-[13px]",
+        "h-7 gap-1.5 rounded-sm px-3 text-sm",
         active
-          ? "bg-card text-title shadow-xs ring-1 ring-foreground/10 hover:bg-card dark:bg-popover"
+          ? "bg-card text-title shadow-xs border border-border hover:bg-card dark:bg-popover"
           : "text-secondary-text hover:bg-transparent hover:text-title",
         className,
       )}
@@ -134,7 +102,7 @@ const THEMES: ReadonlyArray<{
 
 function ThemeChoice() {
   const { theme, setTheme } = useTheme();
-  const { t } = useT();
+  const t = useTranslations();
 
   return (
     <Segmented label={t("settings.theme")}>
@@ -155,7 +123,7 @@ function ThemeChoice() {
 
 function LanguageChoice() {
   const { locale, action } = useLocaleSwitch();
-  const { t } = useT();
+  const t = useTranslations();
 
   return (
     <Form method="post" action={action}>
@@ -176,94 +144,22 @@ function LanguageChoice() {
   );
 }
 
-const MODES: ReadonlyArray<{
-  value: AccountMode;
-  label: Extract<MessageKey, `settings.mode${string}`>;
-  short: Extract<MessageKey, `settings.mode${string}Short`>;
-}> = [
-  { value: "live", label: "settings.modeLive", short: "settings.modeLiveShort" },
-  { value: "test", label: "settings.modeTest", short: "settings.modeTestShort" },
-];
-
-export default function Settings({ loaderData, actionData }: Route.ComponentProps) {
-  const { t } = useT();
-  const busy = useNavigation().state !== "idle";
-  const created = actionData?.created ?? null;
-
-  useEffect(() => {
-    if (created !== null) toast.success(t("settings.envCreated", { name: created }));
-  }, [created, t]);
+export default function Settings({ loaderData }: Route.ComponentProps) {
+  const t = useTranslations();
+  const actorLabel = useActorLabel();
+  const { actor } = loaderData;
+  const actorHint =
+    actor.kind === "admin"
+      ? t("actor.adminHint")
+      : actor.kind === "key"
+        ? actor.agent === null
+          ? t("actor.keyHint", { name: actor.name })
+          : t("actor.keyHintAgent", { name: actor.name, agent: actor.agent })
+        : undefined;
 
   return (
     <>
       <PageHeader title={t("settings.title")} />
-
-      {loaderData.admin && (
-        <>
-          <SectionTitle>{t("settings.environments")}</SectionTitle>
-          <Note className="mt-0 mb-3">{t("settings.environmentsDescription")}</Note>
-          <Group>
-            {loaderData.environments.map((environment) => (
-              <Row
-                key={environment.id}
-                label={environment.name}
-                description={t(
-                  MODES.find((mode) => mode.value === environment.mode)?.label ??
-                    "settings.modeLive",
-                )}
-              >
-                <Tag
-                  tone={
-                    environment.mode === "live"
-                      ? "success"
-                      : environment.mode === "test"
-                        ? "info"
-                        : "warning"
-                  }
-                >
-                  {t(
-                    MODES.find((mode) => mode.value === environment.mode)?.short ??
-                      "settings.modeLiveShort",
-                  )}
-                </Tag>
-              </Row>
-            ))}
-          </Group>
-
-          <Card className="mt-3 mb-5">
-            <CardContent>
-              <Form method="post" className="flex flex-wrap items-end gap-3">
-                <div className="flex min-w-40 flex-1 flex-col gap-2">
-                  <Label htmlFor="env">{t("settings.envNameLabel")}</Label>
-                  <Input id="env" name="env" required placeholder="development" />
-                </div>
-                <div className="flex flex-col gap-2">
-                  <Label htmlFor="mode">{t("settings.envModeLabel")}</Label>
-                  <Select
-                    name="mode"
-                    defaultValue="test"
-                    items={Object.fromEntries(MODES.map((mode) => [mode.value, t(mode.short)]))}
-                  >
-                    <SelectTrigger id="mode" className="w-36">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {MODES.map((mode) => (
-                        <SelectItem key={mode.value} value={mode.value}>
-                          {t(mode.short)}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <Button type="submit" disabled={busy}>
-                  {t("settings.addEnvironment")}
-                </Button>
-              </Form>
-            </CardContent>
-          </Card>
-        </>
-      )}
 
       <SectionTitle>{t("settings.general")}</SectionTitle>
       <Group>
@@ -277,8 +173,11 @@ export default function Settings({ loaderData, actionData }: Route.ComponentProp
 
       <SectionTitle>{t("settings.account")}</SectionTitle>
       <Group>
-        <Row label={t("settings.signedInAs")}>
-          <Mono className="text-title">{loaderData.subject}</Mono>
+        <Row
+          label={t("settings.signedInAs")}
+          {...(actorHint === undefined ? {} : { description: actorHint })}
+        >
+          <span className="text-title">{actorLabel(loaderData.actor)}</span>
         </Row>
         <Row label={t("field.scopes")} description={t("settings.scopesNote")}>
           {loaderData.scopes.length === 0 ? (
@@ -286,44 +185,15 @@ export default function Settings({ loaderData, actionData }: Route.ComponentProp
           ) : (
             <span className="flex flex-wrap justify-end gap-1.5">
               {loaderData.scopes.map((scope) => (
-                <Tag key={scope}>{scope}</Tag>
+                <Tag key={scope}>
+                  <ScopeLabel scope={scope} />
+                </Tag>
               ))}
             </span>
           )}
         </Row>
         <Row label={t("settings.accountId")}>
           <Mono className="text-title">{loaderData.accountId}</Mono>
-        </Row>
-      </Group>
-
-      <SectionTitle>{t("nav.settings")}</SectionTitle>
-      <Group>
-        {/* Addresses live here rather than in the nav for the same reason
-            suppressions do: creating one is setup, and reading what arrives at
-            it — which is the daily task — is a different page. */}
-        <Row label={t("settings.addresses")} description={t("settings.addressesDescription")}>
-          <Button render={<Link to="/inboxes" />} variant="outline" size="sm">
-            {t("settings.open")}
-            <ArrowRightIcon />
-          </Button>
-        </Row>
-        <Row
-          label={t("settings.suppressions")}
-          description={t("settings.suppressionsDescription")}
-        >
-          <Button render={<Link to="/settings/suppressions" />} variant="outline" size="sm">
-            {t("settings.open")}
-            <ArrowRightIcon />
-          </Button>
-        </Row>
-        <Row
-          label={t("settings.diagnostics")}
-          description={t("settings.diagnosticsDescription")}
-        >
-          <Button render={<Link to="/settings/diagnostics" />} variant="outline" size="sm">
-            {t("settings.open")}
-            <ArrowRightIcon />
-          </Button>
         </Row>
       </Group>
     </>
