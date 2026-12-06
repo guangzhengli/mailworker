@@ -9,8 +9,7 @@ import {
 import { Input } from "@web/app/components/ui/input";
 import { Label } from "@web/app/components/ui/label";
 import { workerContext } from "@web/app/context";
-import { localeFromMatches, translate, useT } from "@web/app/i18n";
-import { LocaleSwitchLink } from "@web/app/i18n/switch";
+import { localeFromMatches, translator } from "@web/app/i18n";
 import { Callout, Mono, Note } from "@web/app/ui";
 import { callerForToken } from "@web/workers/http/auth";
 import {
@@ -20,10 +19,11 @@ import {
   setCookie,
 } from "@web/workers/http/session";
 import { Form, redirect, useNavigation } from "react-router";
+import { useTranslations } from "use-intl";
 import type { Route } from "./+types/login";
 
 export const meta: Route.MetaFunction = ({ matches }) => [
-  { title: translate(localeFromMatches(matches), "login.pageTitle") },
+  { title: translator(localeFromMatches(matches))("login.pageTitle") },
 ];
 
 export async function loader({ context, request }: Route.LoaderArgs) {
@@ -76,7 +76,7 @@ function safeNext(request: Request): string {
 export default function Login({ loaderData, actionData }: Route.ComponentProps) {
   const navigation = useNavigation();
   const busy = navigation.state !== "idle";
-  const { t, rich } = useT();
+  const t = useTranslations();
 
   return (
     <main className="flex min-h-dvh items-center justify-center px-5 py-12">
@@ -85,8 +85,8 @@ export default function Login({ loaderData, actionData }: Route.ComponentProps) 
           <CardHeader>
             <CardTitle className="text-xl tracking-tight">Mailworker</CardTitle>
             <CardDescription>
-              {rich("login.description", {
-                command: <Mono className="text-body">mailworker keys create</Mono>,
+              {t.rich("login.description", {
+                mono: (chunks) => <Mono className="text-body">{chunks}</Mono>,
               })}
             </CardDescription>
           </CardHeader>
@@ -94,10 +94,8 @@ export default function Login({ loaderData, actionData }: Route.ComponentProps) 
           <CardContent className="flex flex-col gap-4">
             {!loaderData.available && (
               <Callout tone="danger" className="px-3 py-2 text-xs">
-                {rich("login.noSecret", {
-                  session: <Mono>MAILWORKER_SESSION_SECRET</Mono>,
-                  admin: <Mono>MAILWORKER_ADMIN_KEY</Mono>,
-                  command: <Mono>wrangler secret put</Mono>,
+                {t.rich("login.noSecret", {
+                  mono: (chunks) => <Mono>{chunks}</Mono>,
                 })}
               </Callout>
             )}
@@ -137,10 +135,6 @@ export default function Login({ loaderData, actionData }: Route.ComponentProps) 
         </Card>
 
         <Note className="mt-4 px-1 text-xs">{t("login.cookieNote")}</Note>
-
-        <div className="mt-3 flex justify-center">
-          <LocaleSwitchLink />
-        </div>
       </div>
     </main>
   );

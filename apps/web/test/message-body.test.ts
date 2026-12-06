@@ -178,6 +178,7 @@ describe("GET /messages/:id/body", () => {
       const html = await blocked.text();
       // Parked on `data-blocked-src`, so the in-frame link can restore it.
       expect(html).toContain('data-blocked-src="https://tracker.test/x.gif"');
+      expect(html).toContain('href="?images=1"');
       expect(html).not.toContain("/img?");
       expect(blocked.headers.get("Content-Security-Policy")).toContain("img-src data:;");
     }

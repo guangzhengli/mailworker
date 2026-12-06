@@ -3,17 +3,6 @@ import type { Locale } from "@web/app/i18n";
 /** The BCP 47 tag to format with. `en-GB` because the day-month order was the existing choice. */
 const TAGS: Readonly<Record<Locale, string>> = { en: "en-GB", zh: "zh-CN" };
 
-/** Exposed so `plural()` in `i18n/index.tsx` can reach `Intl.PluralRules` with the same tag. */
-export function localeTag(locale: Locale): string {
-  return TAGS[locale];
-}
-
-/**
- * Formatters are immutable and expensive to construct, so they are cached at
- * module scope. Safe in a reused isolate for exactly the reason a locale
- * singleton is not: there is nothing per-request in them, and the locale is part
- * of the cache key rather than hidden state.
- */
 const absolute = new Map<Locale, Intl.DateTimeFormat>();
 const relative = new Map<Locale, Intl.RelativeTimeFormat>();
 
@@ -44,14 +33,22 @@ function relativeFor(locale: Locale): Intl.RelativeTimeFormat {
   return made;
 }
 
-/**
- * UTC, always, and labelled as such in the UI.
- *
- * Rendered on the server, where the reader's timezone is unknown — a local time
- * formatted from a server guess is wrong in a way that is invisible, and this is
- * a log-reading tool where an hour's error changes the conclusion. Localising
- * the format does not change the zone.
- */
+const clock = new Map<Locale, Intl.DateTimeFormat>();
+
+export function formatClock(locale: Locale, date: Date): string {
+  let made = clock.get(locale);
+  if (made === undefined) {
+    made = new Intl.DateTimeFormat(TAGS[locale], {
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      timeZone: "UTC",
+    });
+    clock.set(locale, made);
+  }
+  return made.format(date);
+}
+
 export function formatAbsolute(locale: Locale, date: Date): string {
   return absoluteFor(locale).format(date);
 }

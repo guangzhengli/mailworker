@@ -1,10 +1,10 @@
 import { Button } from "@web/app/components/ui/button";
 import { Toaster } from "@web/app/components/ui/sonner";
-import { errorMessage, isErrorCode, LocaleProvider, useT } from "@web/app/i18n";
+import { isErrorCode, LocaleProvider } from "@web/app/i18n";
 import { localeFromRequest } from "@web/app/i18n/locale.server";
 import { ThemeProvider, ThemeScript } from "@web/app/theme";
-import { MotionConfig } from "motion/react";
 import {
+  Form,
   isRouteErrorResponse,
   Link,
   Links,
@@ -14,6 +14,7 @@ import {
   ScrollRestoration,
   useRouteLoaderData,
 } from "react-router";
+import { useTranslations } from "use-intl";
 import type { Route } from "./+types/root";
 import "./styles.css";
 
@@ -33,16 +34,6 @@ export function Layout({ children }: { children: React.ReactNode }) {
       <head>
         <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
-        {/* Nothing here is public, and a dashboard URL in a referrer log is a
-            leak of an inbox id to whatever the caller clicked through to.
-
-            `same-origin` and not `no-referrer`, which is the stronger-sounding
-            value and the broken one: under `no-referrer` the browser serialises
-            the `Origin` of a same-origin form POST as the literal `null`
-            (Fetch, "append a request Origin header"), and React Router reads a
-            `null` origin as a cross-site action and aborts every mutation.
-            `same-origin` still sends no `Referer` at all to a third party,
-            which is the whole of what the leak above is about. */}
         <meta name="referrer" content="same-origin" />
         <Meta />
         <Links />
@@ -51,10 +42,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
       <body>
         <LocaleProvider locale={locale}>
           <ThemeProvider>
-            <MotionConfig reducedMotion="user">
-              {children}
-              <Toaster position="top-center" />
-            </MotionConfig>
+            {children}
+            <Toaster position="top-center" />
           </ThemeProvider>
         </LocaleProvider>
         <ScrollRestoration />
@@ -69,7 +58,7 @@ export default function App() {
 }
 
 export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
-  const { t, locale } = useT();
+  const t = useTranslations();
   const routed = isRouteErrorResponse(error);
   const code = routed && isErrorCode(error.statusText) ? error.statusText : null;
 
@@ -79,7 +68,7 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
 
   const detail =
     code !== null
-      ? errorMessage(locale, code)
+      ? t(`errors.${code}`)
       : routed
         ? String(error.data)
         : error instanceof Error
@@ -97,9 +86,18 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
           <p className="font-mono text-xs text-hint">{specifics}</p>
         )}
       </div>
-      <Button render={<Link to="/" />} variant="outline" size="sm">
-        {t("boundary.back")}
-      </Button>
+      <div className="flex gap-2">
+        <Button render={<Link to="/" />} variant="outline" size="sm">
+          {t("boundary.back")}
+        </Button>
+        {routed && (error.status === 401 || error.status === 403) && (
+          <Form method="post" action="/logout">
+            <Button type="submit" variant="outline" size="sm">
+              {t("shell.signOut")}
+            </Button>
+          </Form>
+        )}
+      </div>
     </main>
   );
 }

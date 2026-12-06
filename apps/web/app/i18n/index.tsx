@@ -1,26 +1,13 @@
 import { ERROR_CODES, type ErrorCode } from "@mailworker/contract";
-import { localeTag } from "@web/app/i18n/format";
 import { type Catalog, en } from "@web/app/i18n/locales/en";
 import { zh } from "@web/app/i18n/locales/zh";
-import { createContext, Fragment, use, useMemo } from "react";
-
-/**
- * No library, and no module-level mutable state — the two are related.
- *
- * `i18next` and Lingui both hang the active locale off a module singleton
- * (`changeLanguage`, `i18n.activate`). A Worker isolate is reused across
- * concurrent requests, so a singleton locale is a value one request can observe
- * another request setting: reader A asks for Chinese and reader B gets a Chinese
- * page. Avoiding it means a per-request instance and a provider, which is most
- * of what those libraries' server adapters do.
- *
- * Here the locale arrives as root loader data and flows down through context, so
- * there is nothing global to race. What the libraries would otherwise buy —
- * plurals, dates, relative times, number formats — workerd already ships as full
- * ICU (verified: `Intl.RelativeTimeFormat("zh-CN")` gives 5分钟前), while
- * `react-i18next` measures roughly 2 MB transitively — above the same dependency
- * budget that already declined `mimetext`.
- */
+import {
+  createTranslator,
+  IntlProvider,
+  type MessageKeys,
+  type NestedKeyOf,
+  type _Translator as Translator,
+} from "use-intl";
 
 export const LOCALES = ["en", "zh"] as const;
 export type Locale = (typeof LOCALES)[number];
@@ -28,141 +15,33 @@ export const DEFAULT_LOCALE: Locale = "en";
 
 const CATALOGS: Readonly<Record<Locale, Catalog>> = { en, zh };
 
-export type MessageKey = keyof typeof en.messages;
+declare module "use-intl" {
+  interface AppConfig {
+    Locale: Locale;
+    Messages: typeof en;
+  }
+}
+
+/** Every leaf message, as a dotted path — `"settings.themeLight"`. */
+export type MessageKey = MessageKeys<typeof en, NestedKeyOf<typeof en>>;
 
 export function isLocale(value: unknown): value is Locale {
   return typeof value === "string" && (LOCALES as readonly string[]).includes(value);
 }
 
-/**
- * Every `{placeholder}` in a message, as a union of names, at compile time.
- *
- * This is what makes `t("inboxes.deleteAria")` fail to typecheck while
- * `t("inboxes.deleteAria", { address })` passes — and, more usefully, what makes
- * a renamed placeholder an error at every call site rather than a stray
- * `{address}` rendered to the page.
- */
-type Placeholders<S extends string> = S extends `${string}{${infer Name}}${infer Rest}`
-  ? Name | Placeholders<Rest>
-  : never;
+const translators = new Map<Locale, Translator<typeof en>>();
 
-type VarsFor<K extends MessageKey> = Placeholders<(typeof en.messages)[K]>;
-
-/** `[never]` rather than a bare `extends never`, which distributes and is always false. */
-type TextArgs<K extends MessageKey> = [VarsFor<K>] extends [never]
-  ? []
-  : [vars: Readonly<Record<VarsFor<K>, string | number>>];
-
-type NodeArgs<K extends MessageKey> = [VarsFor<K>] extends [never]
-  ? []
-  : [vars: Readonly<Record<VarsFor<K>, React.ReactNode>>];
-
-const PLACEHOLDER = /\{(\w+)\}/g;
-
-function template(locale: Locale, key: MessageKey): string {
-  // The English catalog is the source of truth for which keys exist, so a
-  // translation that somehow lacks one still renders a sentence rather than a
-  // key. `satisfies Catalog` means this cannot happen at build time; it is here
-  // for the locale loaded from a cookie that a future version no longer ships.
-  return CATALOGS[locale].messages[key] ?? en.messages[key];
-}
-
-function fill(text: string, vars: Readonly<Record<string, string | number>>): string {
-  return text.replaceAll(PLACEHOLDER, (whole, name: string) =>
-    name in vars ? String(vars[name]) : whole,
-  );
-}
-
-export function translate<K extends MessageKey>(
-  locale: Locale,
-  key: K,
-  ...args: TextArgs<K>
-): string {
-  const vars = args[0] as Record<string, string | number> | undefined;
-  const text = template(locale, key);
-  if (vars === undefined) return text;
-  return fill(text, vars);
-}
-
-/** `K` minus its `.one`/`.other` suffix, distributing so a union of keys gives a union of stems. */
-type StemOf<K, Suffix extends string> = K extends `${infer Stem}.${Suffix}` ? Stem : never;
-
-/**
- * A key that exists in both an `.one` and an `.other` form.
- *
- * `Extract` of the two stem unions is set intersection over string literals, so
- * adding only half a pair — `body.blocked.other` with no `.one` — leaves the stem
- * out of this type and fails the call site rather than falling back at runtime.
- */
-export type PluralKey = Extract<StemOf<MessageKey, "one">, StemOf<MessageKey, "other">>;
-
-const pluralRules = new Map<Locale, Intl.PluralRules>();
-
-function rulesFor(locale: Locale): Intl.PluralRules {
-  const hit = pluralRules.get(locale);
+/** `t` for code that cannot call a hook: `meta` functions, actions, server-rendered HTML. */
+export function translator(locale: Locale): Translator<typeof en> {
+  const hit = translators.get(locale);
   if (hit !== undefined) return hit;
-  const made = new Intl.PluralRules(localeTag(locale));
-  pluralRules.set(locale, made);
+  // Typed as English so call sites get the same argument checking as `useTranslations`;
+  // `satisfies Catalog` in zh.ts guarantees the shape matches.
+  const made = createTranslator({ locale, messages: CATALOGS[locale] as typeof en });
+  translators.set(locale, made);
   return made;
 }
 
-/**
- * A count and the sentence that agrees with it.
- *
- * The category comes from `Intl.PluralRules`, not from `count === 1`: English
- * happens to split at one, Chinese does not split at all, and a locale added
- * later may want `few` and `many`. Any category the catalog does not carry falls
- * back to `.other`, which every plural key is required to have.
- */
-export function plural(locale: Locale, key: PluralKey, count: number): string {
-  const category = rulesFor(locale).select(count);
-  const candidate = `${key}.${category}`;
-  const chosen = (candidate in en.messages ? candidate : `${key}.other`) as MessageKey;
-  return fill(template(locale, chosen), { count });
-}
-
-/**
- * The rich form: placeholders may be React nodes.
- *
- * Several sentences embed a `<Mono>` command or a code name mid-clause. Splitting
- * them into three catalog entries would leave a translator reordering fragments
- * they cannot see the shape of — Chinese puts the verb elsewhere — so the whole
- * sentence stays one entry and the markup is passed in.
- */
-export function interpolate<K extends MessageKey>(
-  locale: Locale,
-  key: K,
-  ...args: NodeArgs<K>
-): React.ReactNode {
-  const vars = args[0] as Record<string, React.ReactNode> | undefined;
-  const text = template(locale, key);
-  if (vars === undefined) return text;
-
-  const parts: React.ReactNode[] = [];
-  let last = 0;
-  for (const match of text.matchAll(PLACEHOLDER)) {
-    const name = match[1] as string;
-    if (!(name in vars)) continue;
-    if (match.index > last) parts.push(text.slice(last, match.index));
-    parts.push(<Fragment key={`${name}-${match.index}`}>{vars[name]}</Fragment>);
-    last = match.index + match[0].length;
-  }
-  if (last < text.length) parts.push(text.slice(last));
-  return parts;
-}
-
-export function errorMessage(locale: Locale, code: ErrorCode): string {
-  return CATALOGS[locale].errors[code] ?? en.errors[code];
-}
-
-/**
- * Whether a string is a wire error code.
- *
- * `app/auth.ts` puts the code in a thrown `Response`'s `statusText`, which is
- * the only channel React Router's `isRouteErrorResponse` exposes besides the
- * status and the body — and the body is the domain's own sentence, which the
- * error boundary still shows.
- */
 export function isErrorCode(value: unknown): value is ErrorCode {
   return typeof value === "string" && (ERROR_CODES as readonly string[]).includes(value);
 }
@@ -204,8 +83,6 @@ export function localeFromMatches(
   return DEFAULT_LOCALE;
 }
 
-const LocaleContext = createContext<Locale>(DEFAULT_LOCALE);
-
 export function LocaleProvider({
   locale,
   children,
@@ -213,33 +90,9 @@ export function LocaleProvider({
   locale: Locale;
   children: React.ReactNode;
 }) {
-  return <LocaleContext value={locale}>{children}</LocaleContext>;
-}
-
-export function useLocale(): Locale {
-  return use(LocaleContext);
-}
-
-/**
- * The hook every component uses. Returns both forms plus the locale, because a
- * component that needs one of them usually needs another in the same JSX.
- *
- * Memoised on the locale, and that matters beyond saving two closures: without
- * it `t` is a new function identity on every render, so any `useEffect` that
- * honestly lists it as a dependency would re-run on every render. That is not
- * hypothetical — the toast on the inboxes page is exactly such an effect, and it
- * would fire again on each re-render while its action data was still present.
- */
-export function useT() {
-  const locale = useLocale();
-  return useMemo(
-    () => ({
-      locale,
-      t: <K extends MessageKey>(key: K, ...args: TextArgs<K>) =>
-        translate(locale, key, ...args),
-      rich: <K extends MessageKey>(key: K, ...args: NodeArgs<K>) =>
-        interpolate(locale, key, ...args),
-    }),
-    [locale],
+  return (
+    <IntlProvider locale={locale} messages={CATALOGS[locale] as typeof en} timeZone="UTC">
+      {children}
+    </IntlProvider>
   );
 }

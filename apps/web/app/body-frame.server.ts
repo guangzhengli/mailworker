@@ -1,4 +1,4 @@
-import { type Locale, plural } from "@web/app/i18n";
+import { type Locale, translator } from "@web/app/i18n";
 
 export interface BodyFrameOptions {
   readonly locale: Locale;
@@ -35,9 +35,10 @@ export function bodyFrameResponse(options: BodyFrameOptions): Response {
 }
 
 function document(options: BodyFrameOptions, nonce: string): string {
+  const t = translator(options.locale);
   const note =
     options.blockedRemoteImages > 0 && !options.allowRemoteImages
-      ? `<p class="blocked">${plural(options.locale, "body.blocked", options.blockedRemoteImages)}</p>`
+      ? `<p class="blocked">${t("body.blocked", { count: options.blockedRemoteImages })} <a href="?images=1" target="_self">${t("body.loadImages")}</a></p>`
       : "";
 
   return `<!doctype html>

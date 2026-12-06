@@ -1,10 +1,9 @@
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { Button } from "@web/app/components/ui/button";
-import { useT } from "@web/app/i18n";
-
 import { cn } from "@web/app/lib/utils";
 import { XIcon } from "lucide-react";
 import type * as React from "react";
+import { useTranslations } from "use-intl";
 
 function Dialog({ ...props }: DialogPrimitive.Root.Props) {
   return <DialogPrimitive.Root data-slot="dialog" {...props} />;
@@ -43,7 +42,7 @@ function DialogContent({
 }: DialogPrimitive.Popup.Props & {
   showCloseButton?: boolean;
 }) {
-  const { t } = useT();
+  const t = useTranslations();
 
   return (
     <DialogPortal>
@@ -91,7 +90,7 @@ function DialogFooter({
 }: React.ComponentProps<"div"> & {
   showCloseButton?: boolean;
 }) {
-  const { t } = useT();
+  const t = useTranslations();
 
   return (
     <div
