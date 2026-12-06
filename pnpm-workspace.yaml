@@ -6,3 +6,6 @@ allowBuilds:
   # workerd's postinstall fetches the runtime binary. Without it, the D1 tests
   # (which run against a real workerd, not a SQLite stand-in) cannot start.
   workerd: true
+minimumReleaseAgeExclude:
+  - icu-minify@4.15.4
+  - use-intl@4.15.2
