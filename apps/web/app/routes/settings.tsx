@@ -5,10 +5,16 @@ import { Card } from "@web/app/components/ui/card";
 import { LOCALES, localeFromMatches, type MessageKey, translator } from "@web/app/i18n";
 import { LOCALE_NAMES, useLocaleSwitch } from "@web/app/i18n/switch";
 import { cn } from "@web/app/lib/utils";
+import {
+  isRemoteImages,
+  type RemoteImages,
+  remoteImagesFromRequest,
+  setRemoteImagesCookie,
+} from "@web/app/remote-images.server";
 import { type Theme, useTheme } from "@web/app/theme";
 import { Mono, PageHeader, ScopeLabel, SectionTitle, Tag, useActorLabel } from "@web/app/ui";
 import { MonitorIcon, MoonIcon, SunIcon } from "lucide-react";
-import { Form } from "react-router";
+import { Form, redirect } from "react-router";
 import { useTranslations } from "use-intl";
 import type { Route } from "./+types/settings";
 
@@ -20,9 +26,21 @@ export async function loader({ context, request }: Route.LoaderArgs) {
   return await page(context, request, async ({ caller, container }) => {
     return {
       actor: await describeActor(container, caller, caller.subject),
+      remoteImages: remoteImagesFromRequest(request),
       scopes: caller.scopes,
       accountId: caller.accountId,
     };
+  });
+}
+
+export async function action({ context, request }: Route.ActionArgs) {
+  return await page(context, request, async () => {
+    const form = await request.formData();
+    const remoteImages = form.get("remoteImages");
+    if (!isRemoteImages(remoteImages)) return null;
+    throw redirect("/settings", {
+      headers: { "Set-Cookie": setRemoteImagesCookie(remoteImages, new URL(request.url)) },
+    });
   });
 }
 
@@ -144,6 +162,36 @@ function LanguageChoice() {
   );
 }
 
+const REMOTE_IMAGES: ReadonlyArray<{
+  value: RemoteImages;
+  label: Extract<MessageKey, `settings.remoteImages${string}`>;
+}> = [
+  { value: "auto", label: "settings.remoteImagesAuto" },
+  { value: "ask", label: "settings.remoteImagesAsk" },
+];
+
+function RemoteImagesChoice({ value }: { value: RemoteImages }) {
+  const t = useTranslations();
+
+  return (
+    <Form method="post">
+      <Segmented label={t("settings.remoteImages")}>
+        {REMOTE_IMAGES.map((option) => (
+          <Segment
+            key={option.value}
+            active={option.value === value}
+            type="submit"
+            name="remoteImages"
+            value={option.value}
+          >
+            {t(option.label)}
+          </Segment>
+        ))}
+      </Segmented>
+    </Form>
+  );
+}
+
 export default function Settings({ loaderData }: Route.ComponentProps) {
   const t = useTranslations();
   const actorLabel = useActorLabel();
@@ -168,6 +216,12 @@ export default function Settings({ loaderData }: Route.ComponentProps) {
         </Row>
         <Row label={t("settings.language")} description={t("settings.languageDescription")}>
           <LanguageChoice />
+        </Row>
+        <Row
+          label={t("settings.remoteImages")}
+          description={t("settings.remoteImagesDescription")}
+        >
+          <RemoteImagesChoice value={loaderData.remoteImages} />
         </Row>
       </Group>
 

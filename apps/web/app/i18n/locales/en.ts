@@ -404,6 +404,11 @@ export const en = {
     themeSystem: "System",
     language: "Language",
     languageDescription: "Applies to all pages in this browser.",
+    remoteImages: "Remote images",
+    remoteImagesDescription:
+      "Proxied through Mailworker so senders can’t see your IP or device. Muted addresses always ask first.",
+    remoteImagesAuto: "Show",
+    remoteImagesAsk: "Ask first",
     account: "Current session",
     signedInAs: "Signed in as",
     accountId: "Environment ID",

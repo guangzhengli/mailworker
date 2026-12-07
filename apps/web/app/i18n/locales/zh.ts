@@ -385,6 +385,11 @@ export const zh = {
     themeSystem: "跟随系统",
     language: "语言",
     languageDescription: "仅影响当前浏览器的界面语言。",
+    remoteImages: "远程图片",
+    remoteImagesDescription:
+      "通过本服务代理加载，发件人看不到你的 IP 和设备。静音地址的来信始终先询问。",
+    remoteImagesAuto: "自动显示",
+    remoteImagesAsk: "先询问",
     account: "当前登录",
     signedInAs: "当前密钥",
     accountId: "环境 ID",
