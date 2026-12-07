@@ -31,6 +31,7 @@ export default [
     route("deliveries", "routes/deliveries.tsx"),
     route("deliveries/:id", "routes/delivery.tsx"),
     route("deliveries/:id/body", "routes/delivery-body.tsx"),
+    route("deliveries/:id/attachments/:index", "routes/delivery-attachment.tsx"),
 
     /** Resource routes for a message's body and attachments; each needs its own CSP. */
     route("messages/:id", "routes/message.tsx"),

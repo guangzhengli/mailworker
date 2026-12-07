@@ -21,6 +21,7 @@ import { deliveryHistory } from "@web/app/delivery-history";
 import { localeFromMatches, type MessageKey, translator } from "@web/app/i18n";
 import { localeFromRequest } from "@web/app/i18n/locale.server";
 import {
+  Attachments,
   CopyButton,
   Disclosure,
   deliveryTone,
@@ -282,6 +283,16 @@ export default function DeliveryPage({ loaderData, actionData, params }: Route.C
           hasHtml={preview.hasHtml}
           text={preview.text}
         />
+        {preview.attachments.length > 0 && (
+          <Attachments
+            items={preview.attachments.map((attachment, index) => ({
+              key: `${index}:${attachment.filename}`,
+              filename: attachment.filename,
+              bytes: attachment.bytes,
+              href: `/deliveries/${params.id}/attachments/${index}`,
+            }))}
+          />
+        )}
       </Card>
     );
 
