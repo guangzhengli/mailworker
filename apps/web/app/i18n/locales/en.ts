@@ -186,6 +186,25 @@ export const en = {
   held: {
     requiresApproval: "{agent} requires approval for every email.",
   },
+  issues: {
+    resolve: "Mark resolved",
+    reopen: "Reopen",
+    resolveAll: "Resolve all",
+    resolveAllTitle: "Mark every open issue as resolved?",
+    resolveAllBody:
+      "They leave this list and the sidebar count. You can still find them under All, and reopen any of them.",
+    resolvedOne: "Marked as resolved",
+    reopenedOne: "Reopened",
+    resolvedMany:
+      "{count, plural, =0 {No open issues to resolve} one {# issue resolved} other {# issues resolved}}",
+    undo: "Undo",
+    showResolved: "Show resolved",
+    showOpen: "Show open",
+    resolvedTag: "Resolved",
+    emptyOpen: "No open issues.",
+    emptyResolved: "No resolved issues yet.",
+    actions: "Actions",
+  },
   history: {
     created: "Created by {actor}",
     held: "Held for approval",
@@ -193,6 +212,8 @@ export const en = {
     approvedUnknown: "Approved",
     rejected: "Rejected",
     rejectedBy: "Rejected by {actor}",
+    resolved: "Marked as resolved",
+    resolvedBy: "Marked as resolved by {actor}",
     submitted: "Submitted to Cloudflare Email Sending",
     failed: "Failed before sending",
     waitingApproval: "Waiting for approval",

@@ -1,6 +1,18 @@
 import { Ulid } from "@mailworker/core";
 import { agentNames } from "@web/app/actors.server";
 import { can, page } from "@web/app/auth";
+import { capabilitiesOf } from "@web/app/capabilities";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@web/app/components/ui/alert-dialog";
 import { Button } from "@web/app/components/ui/button";
 import {
   DropdownMenu,
@@ -34,8 +46,17 @@ import {
   StatusTag,
   Toolbar,
 } from "@web/app/ui";
-import { ChevronsUpDownIcon, PenLineIcon, SendIcon } from "lucide-react";
-import { Link } from "react-router";
+import {
+  CheckCheckIcon,
+  CheckIcon,
+  ChevronsUpDownIcon,
+  PenLineIcon,
+  RotateCcwIcon,
+  SendIcon,
+} from "lucide-react";
+import { useEffect } from "react";
+import { Form, Link, useNavigation, useSubmit } from "react-router";
+import { toast } from "sonner";
 import { useTranslations } from "use-intl";
 import type { Route } from "./+types/deliveries";
 
@@ -51,9 +72,11 @@ export async function loader({ context, request }: Route.LoaderArgs) {
     const cursor = url.searchParams.get("cursor");
     const agent = url.searchParams.get("agent");
     const q = url.searchParams.get("q")?.trim() ?? "";
+    const showResolved = bucket === "problem" && url.searchParams.get("resolved") === "1";
 
     const listed = await services.delivery.list(caller, {
       ...(bucket === null ? {} : { statusIn: statusesIn(bucket) }),
+      ...(bucket === "problem" ? { resolved: showResolved } : {}),
       ...(agent === null ? {} : { identityId: Ulid.parse(agent) }),
       ...(q === "" ? {} : { q }),
       ...(cursor === null ? {} : { cursor: Ulid.parse(cursor) }),
@@ -78,6 +101,7 @@ export async function loader({ context, request }: Route.LoaderArgs) {
             delivery.identityId === null ? null : (nameOf.get(delivery.identityId) ?? null),
           recipients: delivery.recipients,
           createdAt: delivery.createdAt,
+          resolved: delivery.resolvedAt !== null,
           subject: preview?.subject ?? null,
           from: preview?.from ?? null,
         };
@@ -90,15 +114,60 @@ export async function loader({ context, request }: Route.LoaderArgs) {
       bucket,
       agent,
       q,
+      showResolved,
       identities,
       mayCompose: can(caller, "admin"),
+      mayResolve: capabilitiesOf(caller).mayApprove,
+      loadedAt: new Date().toISOString(),
     };
   });
 }
 
-export default function Sent({ loaderData }: Route.ComponentProps) {
-  const { rows, cursor, bucket, agent, q, identities } = loaderData;
+export async function action({ context, request }: Route.ActionArgs) {
+  return await page(context, request, async ({ caller, services }) => {
+    const form = await request.formData();
+    const intent = form.get("intent");
+    if (intent === "resolveAll") {
+      const before = new Date(String(form.get("before")));
+      const count = await services.delivery.resolveAll(
+        caller,
+        Number.isNaN(before.getTime()) ? {} : { upTo: before },
+      );
+      return { done: "resolvedAll" as const, id: null, count };
+    }
+    const id = Ulid.parse(String(form.get("id")));
+    if (intent === "reopen") {
+      await services.delivery.reopen(caller, id);
+      return { done: "reopened" as const, id, count: 1 };
+    }
+    await services.delivery.resolve(caller, id);
+    return { done: "resolved" as const, id, count: 1 };
+  });
+}
+
+export default function Sent({ loaderData, actionData }: Route.ComponentProps) {
+  const { rows, cursor, bucket, agent, q, identities, showResolved, mayResolve } = loaderData;
   const t = useTranslations();
+  const submit = useSubmit();
+  const busy = useNavigation().state !== "idle";
+  const issues = bucket === "problem";
+
+  useEffect(() => {
+    if (actionData === undefined) return;
+    if (actionData.done === "resolvedAll") {
+      toast.success(t("issues.resolvedMany", { count: actionData.count }));
+    }
+    if (actionData.done === "reopened") toast.success(t("issues.reopenedOne"));
+    if (actionData.done === "resolved" && actionData.id !== null) {
+      const id = actionData.id;
+      toast.success(t("issues.resolvedOne"), {
+        action: {
+          label: t("issues.undo"),
+          onClick: () => void submit({ intent: "reopen", id }, { method: "post" }),
+        },
+      });
+    }
+  }, [actionData, submit, t]);
 
   /** Every control on this page narrows the same list, so each keeps the others. */
   const to = (changes: Record<string, string | null>) => {
@@ -107,6 +176,7 @@ export default function Sent({ loaderData }: Route.ComponentProps) {
       bucket,
       agent,
       q,
+      resolved: showResolved ? "1" : null,
       ...changes,
     };
     for (const [key, value] of Object.entries(merged)) {
@@ -131,13 +201,16 @@ export default function Sent({ loaderData }: Route.ComponentProps) {
 
       <Toolbar>
         <FilterTabs>
-          <FilterTab to={to({ bucket: null, cursor: null })} active={bucket === null}>
+          <FilterTab
+            to={to({ bucket: null, resolved: null, cursor: null })}
+            active={bucket === null}
+          >
             {t("sent.bucket.all")}
           </FilterTab>
           {BUCKETS.map((candidate) => (
             <FilterTab
               key={candidate}
-              to={to({ bucket: candidate, cursor: null })}
+              to={to({ bucket: candidate, resolved: null, cursor: null })}
               active={bucket === candidate}
             >
               {t(BUCKET_LABEL[candidate])}
@@ -146,12 +219,47 @@ export default function Sent({ loaderData }: Route.ComponentProps) {
         </FilterTabs>
 
         <div className="ml-auto flex flex-wrap items-center gap-2">
+          {issues && (
+            <Button
+              render={<Link to={to({ resolved: showResolved ? null : "1", cursor: null })} />}
+              variant="ghost"
+              size="sm"
+            >
+              {showResolved ? t("issues.showOpen") : t("issues.showResolved")}
+            </Button>
+          )}
+          {issues && !showResolved && mayResolve && rows.length > 0 && (
+            <AlertDialog>
+              <AlertDialogTrigger
+                render={<Button variant="outline" size="sm" disabled={busy} />}
+              >
+                <CheckCheckIcon />
+                {t("issues.resolveAll")}
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>{t("issues.resolveAllTitle")}</AlertDialogTitle>
+                  <AlertDialogDescription>{t("issues.resolveAllBody")}</AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
+                  <Form method="post">
+                    <input type="hidden" name="intent" value="resolveAll" />
+                    <input type="hidden" name="before" value={loaderData.loadedAt} />
+                    <AlertDialogAction render={<Button type="submit" />}>
+                      {t("issues.resolveAll")}
+                    </AlertDialogAction>
+                  </Form>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+          )}
           <SearchForm
             action="/deliveries"
             value={q}
             placeholder={t("sent.searchPlaceholder")}
             label={t("sent.searchLabel")}
-            keep={{ bucket, agent }}
+            keep={{ bucket, agent, resolved: showResolved ? "1" : null }}
           />
           {identities.length > 0 && (
             <DropdownMenu>
@@ -199,9 +307,13 @@ export default function Sent({ loaderData }: Route.ComponentProps) {
           >
             {q !== ""
               ? t.rich("sent.noMatch", { query: q, mono: (chunks) => <Mono>{chunks}</Mono> })
-              : bucket === null && agent === null
-                ? t("sent.emptyAll")
-                : t("sent.emptyBucket")}
+              : issues && agent === null
+                ? showResolved
+                  ? t("issues.emptyResolved")
+                  : t("issues.emptyOpen")
+                : bucket === null && agent === null
+                  ? t("sent.emptyAll")
+                  : t("sent.emptyBucket")}
           </Empty>
         ) : (
           <Table>
@@ -213,6 +325,11 @@ export default function Sent({ loaderData }: Route.ComponentProps) {
                 <TableHead className={cn(COLUMN.fit, "text-right")}>
                   {t("field.created")}
                 </TableHead>
+                {issues && mayResolve && (
+                  <TableHead className={COLUMN.fit}>
+                    <span className="sr-only">{t("issues.actions")}</span>
+                  </TableHead>
+                )}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -235,7 +352,12 @@ export default function Sent({ loaderData }: Route.ComponentProps) {
                     />
                   </TableCell>
                   <TableCell className={COLUMN.fit}>
-                    <StatusTag status={row.status} />
+                    <span className="flex items-center gap-2">
+                      <StatusTag status={row.status} />
+                      {row.resolved && (
+                        <span className="text-xs text-hint">{t("issues.resolvedTag")}</span>
+                      )}
+                    </span>
                   </TableCell>
                   <TableCell className={COLUMN.fit}>
                     {row.agent !== null ? (
@@ -249,6 +371,22 @@ export default function Sent({ loaderData }: Route.ComponentProps) {
                   <TableCell className={cn(COLUMN.fit, "text-right")}>
                     <Relative value={row.createdAt} />
                   </TableCell>
+                  {issues && mayResolve && (
+                    <TableCell className={cn(COLUMN.fit, "text-right")}>
+                      <Form method="post">
+                        <input type="hidden" name="id" value={row.id} />
+                        <input
+                          type="hidden"
+                          name="intent"
+                          value={row.resolved ? "reopen" : "resolve"}
+                        />
+                        <Button type="submit" variant="ghost" size="sm" disabled={busy}>
+                          {row.resolved ? <RotateCcwIcon /> : <CheckIcon />}
+                          {row.resolved ? t("issues.reopen") : t("issues.resolve")}
+                        </Button>
+                      </Form>
+                    </TableCell>
+                  )}
                 </TableRow>
               ))}
             </TableBody>

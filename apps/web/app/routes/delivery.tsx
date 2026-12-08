@@ -38,7 +38,13 @@ import {
   useActorLabel,
   When,
 } from "@web/app/ui";
-import { ClockIcon, ShieldIcon, TriangleAlertIcon } from "lucide-react";
+import {
+  CheckIcon,
+  ClockIcon,
+  RotateCcwIcon,
+  ShieldIcon,
+  TriangleAlertIcon,
+} from "lucide-react";
 import { useEffect } from "react";
 import { Form, Link, useLocation, useNavigate } from "react-router";
 import { toast } from "sonner";
@@ -58,7 +64,8 @@ export async function loader({ context, request, params }: Route.LoaderArgs) {
     const history = deliveryHistory(delivery, events, sentCopy?.sentAt ?? null);
     const subjects = new Set(
       history.flatMap((step) =>
-        (step.kind === "approved" || step.kind === "rejected") && step.by !== null
+        (step.kind === "approved" || step.kind === "rejected" || step.kind === "resolved") &&
+        step.by !== null
           ? [step.by]
           : [],
       ),
@@ -112,6 +119,14 @@ export async function action({ context, request, params }: Route.ActionArgs) {
     const id = Ulid.parse(params.id);
     const form = await request.formData();
     const intent = form.get("intent");
+    if (intent === "resolve") {
+      await services.delivery.resolve(caller, id);
+      return { done: "resolved" as const };
+    }
+    if (intent === "reopen") {
+      await services.delivery.reopen(caller, id);
+      return { done: "reopened" as const };
+    }
     if (intent === "reject") {
       const reason = translator(localeFromRequest(request))("approvals.rejectReason");
       await services.delivery.reject(caller, id, reason);
@@ -173,6 +188,8 @@ export default function DeliveryPage({ loaderData, actionData, params }: Route.C
   useEffect(() => {
     if (actionData?.done === "approved") toast.success(t("approvals.approved"));
     if (actionData?.done === "rejected") toast.success(t("approvals.rejected"));
+    if (actionData?.done === "resolved") toast.success(t("issues.resolvedOne"));
+    if (actionData?.done === "reopened") toast.success(t("issues.reopenedOne"));
   }, [actionData, t]);
 
   const sender =
@@ -220,6 +237,16 @@ export default function DeliveryPage({ loaderData, actionData, params }: Route.C
               ? t("history.rejected")
               : t("history.rejectedBy", { actor: who(step.by) ?? "" }),
           detail: step.reason,
+        };
+      case "resolved":
+        return {
+          id,
+          tone: "neutral",
+          at: step.at,
+          title:
+            who(step.by) === null
+              ? t("history.resolved")
+              : t("history.resolvedBy", { actor: who(step.by) ?? "" }),
         };
       case "submitted":
         return { id, tone: "info", at: step.at, title: t("history.submitted") };
@@ -331,6 +358,19 @@ export default function DeliveryPage({ loaderData, actionData, params }: Route.C
             {t("delivery.viewSentCopy")}
           </Button>
         )}
+        {isIssue && mayApprove && (
+          <Form method="post">
+            <input
+              type="hidden"
+              name="intent"
+              value={delivery.resolvedAt === null ? "resolve" : "reopen"}
+            />
+            <Button type="submit" variant="outline" size="sm">
+              {delivery.resolvedAt === null ? <CheckIcon /> : <RotateCcwIcon />}
+              {delivery.resolvedAt === null ? t("issues.resolve") : t("issues.reopen")}
+            </Button>
+          </Form>
+        )}
         {pending && mayApprove && (
           <>
             <AlertDialog>
@@ -400,7 +440,7 @@ export default function DeliveryPage({ loaderData, actionData, params }: Route.C
 
       {!pending && !rejectedByReviewer && (problem !== null || nextStep !== null) && (
         <StatusBanner
-          tone={isIssue ? "danger" : "warning"}
+          tone={isIssue ? (delivery.resolvedAt === null ? "danger" : "neutral") : "warning"}
           icon={bucketOf(delivery.status) === "problem" ? <TriangleAlertIcon /> : <ClockIcon />}
           title={problem ?? (nextStep === null ? "" : t(nextStep))}
         >

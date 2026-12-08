@@ -179,6 +179,24 @@ export const zh = {
   held: {
     requiresApproval: "{agent} 的发信规则要求每封邮件人工审批。",
   },
+  issues: {
+    resolve: "标为已处理",
+    reopen: "重新打开",
+    resolveAll: "全部标为已处理",
+    resolveAllTitle: "将所有未处理的异常标为已处理？",
+    resolveAllBody:
+      "它们会从这个列表和侧边栏计数中移除，仍可在“全部”里找到，也可以逐条重新打开。",
+    resolvedOne: "已标为已处理",
+    reopenedOne: "已重新打开",
+    resolvedMany: "{count, plural, =0 {没有需要处理的异常} other {已处理 # 个异常}}",
+    undo: "撤销",
+    showResolved: "查看已处理",
+    showOpen: "查看未处理",
+    resolvedTag: "已处理",
+    emptyOpen: "没有未处理的异常。",
+    emptyResolved: "还没有已处理的异常。",
+    actions: "操作",
+  },
   history: {
     created: "由 {actor} 创建",
     held: "需要人工审批",
@@ -186,6 +204,8 @@ export const zh = {
     approvedUnknown: "已批准",
     rejected: "已拒绝",
     rejectedBy: "由 {actor} 拒绝",
+    resolved: "已标为已处理",
+    resolvedBy: "由 {actor} 标为已处理",
     submitted: "已提交给 Cloudflare 发信服务",
     failed: "发送前失败",
     waitingApproval: "等待审批",

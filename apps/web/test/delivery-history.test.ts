@@ -136,4 +136,20 @@ describe("deliveryHistory", () => {
     expect(kinds(steps)).toEqual(["created", "failed"]);
     expect(steps[1]).toMatchObject({ reason: "timeout" });
   });
+
+  it("ends a resolved issue with who resolved it", () => {
+    const steps = deliveryHistory(
+      delivery({
+        status: "failed",
+        lastError: "timeout",
+        statusChangedAt: at(2),
+        resolvedAt: at(5),
+        resolvedBy: "key:01KEY",
+      }),
+      [],
+      null,
+    );
+    expect(kinds(steps)).toEqual(["created", "failed", "resolved"]);
+    expect(steps[2]).toMatchObject({ at: at(5), by: "key:01KEY" });
+  });
 });

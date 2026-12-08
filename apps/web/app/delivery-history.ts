@@ -13,6 +13,7 @@ export type HistoryStep =
   | { readonly kind: "submitted"; readonly at: Date | null }
   | { readonly kind: "failed"; readonly at: Date; readonly reason: string | null }
   | { readonly kind: "event"; readonly at: Date; readonly event: DeliveryEvent }
+  | { readonly kind: "resolved"; readonly at: Date; readonly by: string | null }
   | { readonly kind: "waiting"; readonly for: "approval" | "send" | "result" };
 
 const SUBMITTED = new Set(["dispatched", "deferred", "delivered", "bounced", "complained"]);
@@ -55,6 +56,10 @@ export function deliveryHistory(
 
   if (status === "failed" && !sorted.some((event) => event.type === "failed")) {
     steps.push({ kind: "failed", at: delivery.statusChangedAt, reason: delivery.lastError });
+  }
+
+  if (delivery.resolvedAt !== null) {
+    steps.push({ kind: "resolved", at: delivery.resolvedAt, by: delivery.resolvedBy });
   }
 
   if (status === "pending_approval") steps.push({ kind: "waiting", for: "approval" });
