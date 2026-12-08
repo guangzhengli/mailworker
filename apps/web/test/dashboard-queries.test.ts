@@ -424,6 +424,7 @@ describe("D1DashboardQueries", () => {
       { status: "failed", identityId: otherIdentity },
       { status: "failed", accountId: "different-account" },
       { status: "rejected" },
+      { status: "bounced", resolvedAt: createdAt, resolvedBy: "key:bootstrap" },
     ].entries()) {
       await db.insert(schema.deliveries).values({
         id: id(660 + index),

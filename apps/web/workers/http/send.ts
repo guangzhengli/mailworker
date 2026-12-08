@@ -1,16 +1,21 @@
-import type { SendBatchResponse, SendResponse } from "@mailworker/contract";
+import type {
+  ResolveIssuesResponse,
+  SendBatchResponse,
+  SendResponse,
+} from "@mailworker/contract";
 import {
   addSuppressionBody,
   idempotencyKey,
   listDeliveriesQuery,
   rejectDeliveryBody,
+  resolveIssuesBody,
   sendBatchBody,
   sendBody,
   toDeliveryDto,
   toDeliveryEventDto,
   toSendBatchItem,
 } from "@mailworker/contract";
-import { EmailAddress, Ulid } from "@mailworker/core";
+import { Delivery, EmailAddress, Ulid } from "@mailworker/core";
 import type { HttpEnv } from "@web/workers/http/env";
 import { compact, invalid } from "@web/workers/http/errors";
 import { Hono } from "hono";
@@ -59,12 +64,32 @@ export const send = new Hono<HttpEnv>()
     const parsed = listDeliveriesQuery.safeParse(c.req.query());
     if (!parsed.success) return invalid(c, parsed.error);
 
-    const { identity, ...rest } = parsed.data;
+    const { identity, issue, ...rest } = parsed.data;
     const page = await c.var.services.delivery.list(
       c.var.caller,
-      compact({ ...rest, identityId: identity }),
+      compact({
+        ...rest,
+        identityId: identity,
+        ...(issue === undefined
+          ? {}
+          : { statusIn: Delivery.PROBLEM_STATUSES, resolved: issue === "resolved" }),
+      }),
     );
     return c.json({ items: page.items.map(toDeliveryDto), cursor: page.cursor });
+  })
+
+  .post("/resolve", async (c) => {
+    const parsed = resolveIssuesBody.safeParse(await c.req.json().catch(() => ({})));
+    if (!parsed.success) return invalid(c, parsed.error);
+    const resolved = await c.var.services.delivery.resolveAll(
+      c.var.caller,
+      compact({
+        upTo: parsed.data.before === undefined ? undefined : new Date(parsed.data.before),
+        identityId: parsed.data.identity,
+      }),
+    );
+    const body: ResolveIssuesResponse = { resolved };
+    return c.json(body);
   })
 
   .get("/:id", async (c) => {
@@ -80,6 +105,22 @@ export const send = new Hono<HttpEnv>()
 
   .post("/:id/approve", async (c) => {
     const delivery = await c.var.services.delivery.approve(
+      c.var.caller,
+      Ulid.parse(c.req.param("id")),
+    );
+    return c.json(toDeliveryDto(delivery));
+  })
+
+  .post("/:id/resolve", async (c) => {
+    const delivery = await c.var.services.delivery.resolve(
+      c.var.caller,
+      Ulid.parse(c.req.param("id")),
+    );
+    return c.json(toDeliveryDto(delivery));
+  })
+
+  .post("/:id/reopen", async (c) => {
+    const delivery = await c.var.services.delivery.reopen(
       c.var.caller,
       Ulid.parse(c.req.param("id")),
     );

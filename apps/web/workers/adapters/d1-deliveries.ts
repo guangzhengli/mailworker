@@ -1,7 +1,6 @@
 import type {
   AccountId,
   Caller,
-  Delivery,
   DeliveryEvent,
   DeliveryInsertOptions,
   DeliveryInsertResult,
@@ -10,8 +9,10 @@ import type {
   EmailAddress,
   ListDeliveriesQuery,
   Page,
+  ResolveIssuesInput,
   Ulid,
 } from "@mailworker/core";
+import { Delivery } from "@mailworker/core";
 import type { Db } from "@web/workers/adapters/d1";
 import {
   afterCursor,
@@ -25,7 +26,21 @@ import { matchingMessageIds } from "@web/workers/adapters/d1-messages";
 import type { DeliveryEventRow, DeliveryRow } from "@web/workers/adapters/schema";
 import { deliveries, deliveryEvents, dispatchOutbox } from "@web/workers/adapters/schema";
 import type { SQL } from "drizzle-orm";
-import { and, asc, count, desc, eq, gte, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  ne,
+  or,
+  sql,
+} from "drizzle-orm";
 
 export class D1Deliveries implements DeliveryRepository {
   constructor(private readonly db: Db) {}
@@ -147,6 +162,11 @@ export class D1Deliveries implements DeliveryRepository {
             ? undefined
             : eq(deliveries.identityId, query.identityId),
           query.source === undefined ? undefined : eq(deliveries.source, query.source),
+          query.resolved === undefined
+            ? undefined
+            : query.resolved
+              ? isNotNull(deliveries.resolvedAt)
+              : isNull(deliveries.resolvedAt),
           query.q === undefined ? undefined : searchFilter(query.q),
           afterCursor(deliveries.id, query),
         ),
@@ -171,6 +191,39 @@ export class D1Deliveries implements DeliveryRepository {
         ),
       );
     return row?.value ?? 0;
+  }
+
+  async setResolution(
+    ctx: Caller,
+    deliveryId: Ulid,
+    resolution: { readonly at: Date; readonly by: string } | null,
+  ): Promise<void> {
+    await this.db
+      .update(deliveries)
+      .set({
+        resolvedAt: toIsoText(resolution?.at ?? null),
+        resolvedBy: resolution?.by ?? null,
+      })
+      .where(and(eq(deliveries.accountId, ctx.accountId), eq(deliveries.id, deliveryId)));
+  }
+
+  async resolveIssues(ctx: Caller, input: ResolveIssuesInput): Promise<number> {
+    const resolved = await this.db
+      .update(deliveries)
+      .set({ resolvedAt: toIsoText(input.at), resolvedBy: input.by })
+      .where(
+        and(
+          eq(deliveries.accountId, ctx.accountId),
+          isNull(deliveries.resolvedAt),
+          inArray(deliveries.status, [...Delivery.PROBLEM_STATUSES]),
+          lte(deliveries.statusChangedAt, toIsoText(input.upTo)),
+          input.identityId === undefined
+            ? undefined
+            : eq(deliveries.identityId, input.identityId),
+        ),
+      )
+      .returning({ id: deliveries.id });
+    return resolved.length;
   }
 
   async stageDispatch(ctx: Caller, deliveryId: Ulid, now: Date): Promise<boolean> {
@@ -365,6 +418,8 @@ export function toDelivery(row: DeliveryRow): Delivery {
     lastError: row.lastError,
     approvedBy: row.approvedBy,
     approvedAt: toDate(row.approvedAt),
+    resolvedBy: row.resolvedBy,
+    resolvedAt: toDate(row.resolvedAt),
     createdAt: toDate(row.createdAt),
     updatedAt: toDate(row.updatedAt),
     statusChangedAt: toDate(row.statusChangedAt),

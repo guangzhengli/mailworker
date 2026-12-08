@@ -258,6 +258,8 @@ export const deliveries = sqliteTable(
     lastError: text("last_error"),
     approvedBy: text("approved_by"),
     approvedAt: timestamp("approved_at"),
+    resolvedBy: text("resolved_by"),
+    resolvedAt: timestamp("resolved_at"),
     createdAt: timestamp("created_at").notNull(),
     updatedAt: timestamp("updated_at").notNull(),
     /** When `status` last changed. Out-of-order provider events compare to this. */

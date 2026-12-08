@@ -2,13 +2,16 @@ import { env, SELF } from "cloudflare:test";
 import type {
   AgentIdentityDto,
   ApiKeyDto,
+  DeliveryDto,
   DeliveryTimelineDto,
   InboxDto,
+  ResolveIssuesResponse,
   SendBatchResponse,
   SendResponse,
 } from "@mailworker/contract";
 import { createDb, schema } from "@web/workers/adapters";
 import { toProviderEvent } from "@web/workers/queue";
+import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 
 const ADMIN_KEY = "test-bootstrap-key";
@@ -437,6 +440,74 @@ describe("POST /v1/send/:id/approve", () => {
       status: "rejected",
     });
     expect((await api(`/v1/send/${deliveryId}/approve`, { method: "POST" })).status).toBe(409);
+  });
+});
+
+describe("resolving delivery issues", () => {
+  let inbox: InboxDto;
+  beforeEach(async () => {
+    inbox = await createInbox();
+  });
+
+  async function failedSend(at: string): Promise<string> {
+    const { body } = await post(inbox.address, { subject: `Fails at ${at}` });
+    await db
+      .update(schema.deliveries)
+      .set({ status: "failed", lastError: "boom", statusChangedAt: at })
+      .where(eq(schema.deliveries.id, body.delivery.id));
+    return body.delivery.id;
+  }
+
+  const openIssues = async () =>
+    ((await (await api("/v1/send?issue=open")).json()) as { items: DeliveryDto[] }).items.map(
+      (item) => item.id,
+    );
+
+  it("resolves and reopens one issue", async () => {
+    const id = await failedSend("2026-01-01T00:00:00.000Z");
+    expect(await openIssues()).toEqual([id]);
+
+    const resolved = await api(`/v1/send/${id}/resolve`, { method: "POST" });
+    expect(resolved.status).toBe(200);
+    expect((await resolved.json()) as DeliveryDto).toMatchObject({
+      id,
+      resolvedBy: "key:bootstrap",
+    });
+    expect(await openIssues()).toEqual([]);
+    const done = (await (await api("/v1/send?issue=resolved")).json()) as {
+      items: DeliveryDto[];
+    };
+    expect(done.items.map((item) => item.id)).toEqual([id]);
+
+    expect((await api(`/v1/send/${id}/reopen`, { method: "POST" })).status).toBe(200);
+    expect(await openIssues()).toEqual([id]);
+  });
+
+  it("resolves everything up to a moment and leaves later issues open", async () => {
+    await failedSend("2026-01-01T00:00:00.000Z");
+    const later = await failedSend("2026-03-01T00:00:00.000Z");
+
+    const response = await api("/v1/send/resolve", {
+      method: "POST",
+      body: JSON.stringify({ before: "2026-02-01T00:00:00.000Z" }),
+    });
+    expect(response.status).toBe(200);
+    expect((await response.json()) as ResolveIssuesResponse).toEqual({ resolved: 1 });
+    expect(await openIssues()).toEqual([later]);
+  });
+
+  it("refuses a send that is not an issue, and a key without approve", async () => {
+    const { body } = await post(inbox.address);
+    expect((await api(`/v1/send/${body.delivery.id}/resolve`, { method: "POST" })).status).toBe(
+      409,
+    );
+
+    const keyResponse = await api("/v1/keys", {
+      method: "POST",
+      body: JSON.stringify({ name: "reader", scopes: ["message:read"] }),
+    });
+    const token = ((await keyResponse.json()) as { token: string }).token;
+    expect((await apiAs(token, "/v1/send/resolve", { method: "POST" })).status).toBe(403);
   });
 });
 

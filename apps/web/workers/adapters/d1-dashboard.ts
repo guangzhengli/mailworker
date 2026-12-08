@@ -199,7 +199,7 @@ export class D1DashboardQueries {
       this.db
         .select({
           pendingApproval: sql<number>`count(*) FILTER (WHERE ${deliveries.status} = 'pending_approval')`,
-          problems: sql<number>`count(*) FILTER (WHERE ${deliveries.status} IN (SELECT value FROM json_each(${JSON.stringify(problemStatuses)})))`,
+          problems: sql<number>`count(*) FILTER (WHERE ${deliveries.resolvedAt} IS NULL AND ${deliveries.status} IN (SELECT value FROM json_each(${JSON.stringify(problemStatuses)})))`,
         })
         .from(deliveries)
         .where(

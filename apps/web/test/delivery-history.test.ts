@@ -24,6 +24,8 @@ function delivery(change: Partial<Delivery> = {}): Delivery {
     lastError: null,
     approvedBy: null,
     approvedAt: null,
+    resolvedAt: null,
+    resolvedBy: null,
     createdAt: T0,
     updatedAt: T0,
     statusChangedAt: T0,
