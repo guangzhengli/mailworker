@@ -110,6 +110,8 @@ export const deliveryDto = z.object({
   lastError: z.string().nullable(),
   approvedBy: z.string().nullable(),
   approvedAt: z.string().nullable(),
+  resolvedBy: z.string().nullable().default(null),
+  resolvedAt: z.string().nullable().default(null),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
@@ -133,6 +135,8 @@ export function toDeliveryDto(delivery: Delivery): DeliveryDto {
     lastError: delivery.lastError,
     approvedBy: delivery.approvedBy,
     approvedAt: toIso(delivery.approvedAt),
+    resolvedBy: delivery.resolvedBy,
+    resolvedAt: toIso(delivery.resolvedAt),
     createdAt: toIso(delivery.createdAt),
     updatedAt: toIso(delivery.updatedAt),
   };
@@ -239,6 +243,8 @@ export function toSendBatchItem(item: BatchSendItem): SendBatchItem {
 export const listDeliveriesQuery = z.object({
   status: deliveryStatus.optional(),
   identity: ulid.optional(),
+  /** Only failed, bounced, rejected or complained sends, still open or already resolved. */
+  issue: z.enum(["open", "resolved"]).optional(),
   /** Subject, body or sender of the archived copy, or a recipient address. */
   q: z.string().optional(),
   limit: z.coerce.number().int().min(1).max(200).optional(),
@@ -255,15 +261,18 @@ export const rejectDeliveryBody = z.strictObject({
 
 export type RejectDeliveryBody = z.infer<typeof rejectDeliveryBody>;
 
-/**
- * `GET /v1/diagnostics` — what `mailworker doctor` prints.
- *
- * Four statuses rather than a boolean, because the useful answers are not
- * binary. `warn` is a real configuration that will work and should not
- * (`p=none` DMARC); `unknown` is a check we could not substantiate rather than
- * one that failed, and conflating the two is how a diagnostic command trains
- * people to ignore it.
- */
+/** Resolves every open issue whose status changed at or before `before` (default: now). */
+export const resolveIssuesBody = z.strictObject({
+  before: z.iso.datetime({ offset: true }).optional(),
+  identity: ulid.optional(),
+});
+
+export type ResolveIssuesBody = z.infer<typeof resolveIssuesBody>;
+
+export const resolveIssuesResponse = z.object({ resolved: z.number().int().nonnegative() });
+
+export type ResolveIssuesResponse = z.infer<typeof resolveIssuesResponse>;
+
 export const checkStatus = z.enum(["pass", "warn", "fail", "unknown"]);
 
 export const checkDto = z.object({
