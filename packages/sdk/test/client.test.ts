@@ -383,7 +383,49 @@ describe("MailworkerClient safety", () => {
     const init = fetch.mock.calls[0]![1]!;
     expect(JSON.parse(String(init.body))).toEqual({ reason: "Wrong recipient" });
   });
+
+  it("resolves issues and reads servers that predate resolution", async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>(async (input) =>
+      String(input).endsWith("/v1/send/resolve")
+        ? Response.json({ resolved: 3 })
+        : Response.json(deliveryWithoutResolution),
+    );
+    const mail = client(fetch);
+
+    const one = await mail.resolveDelivery(deliveryWithoutResolution.id);
+    expect(one.resolvedAt).toBeNull();
+    expect(String(fetch.mock.calls[0]![0])).toContain(
+      `/v1/send/${deliveryWithoutResolution.id}/resolve`,
+    );
+
+    expect(await mail.resolveIssues({ before: "2026-08-12T00:00:00.000Z" })).toEqual({
+      resolved: 3,
+    });
+    expect(JSON.parse(String(fetch.mock.calls[1]![1]!.body))).toEqual({
+      before: "2026-08-12T00:00:00.000Z",
+    });
+    await expect(mail.resolveIssues({ before: "yesterday" })).rejects.toThrow();
+  });
 });
+
+const deliveryWithoutResolution = {
+  id: "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+  inboxId: null,
+  identityId: null,
+  messageId: null,
+  idempotencyKey: null,
+  metadata: {},
+  status: "failed",
+  attempts: 1,
+  recipients: ["person@example.com"],
+  providerMessageId: null,
+  rejectReason: null,
+  lastError: "boom",
+  approvedBy: null,
+  approvedAt: null,
+  createdAt: "2026-08-12T00:00:00.000Z",
+  updatedAt: "2026-08-12T00:00:01.000Z",
+};
 
 describe("mail client state", () => {
   const message = {

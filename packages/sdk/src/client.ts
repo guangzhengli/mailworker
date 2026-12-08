@@ -36,6 +36,7 @@ import type {
   Page,
   PaginatorOptions,
   RequestOptions,
+  ResolveIssuesInput,
   SendBatchResult,
   SendInput,
   SendResult,
@@ -484,6 +485,36 @@ export class MailworkerClient {
       ...options,
       json: body,
       schema: schemas.delivery,
+    });
+  }
+
+  /** Marks a failed, bounced, rejected or complained send as handled. */
+  async resolveDelivery(id: string, options: RequestOptions = {}): Promise<Delivery> {
+    return await this.#request("POST", `/v1/send/${encodeURIComponent(id)}/resolve`, {
+      ...options,
+      json: {},
+      schema: schemas.delivery,
+    });
+  }
+
+  async reopenDelivery(id: string, options: RequestOptions = {}): Promise<Delivery> {
+    return await this.#request("POST", `/v1/send/${encodeURIComponent(id)}/reopen`, {
+      ...options,
+      json: {},
+      schema: schemas.delivery,
+    });
+  }
+
+  /** Resolves every open issue up to `before` (default: now) and returns how many. */
+  async resolveIssues(
+    input: ResolveIssuesInput = {},
+    options: RequestOptions = {},
+  ): Promise<{ resolved: number }> {
+    validateInput(schemas.resolveIssues, input);
+    return await this.#request("POST", "/v1/send/resolve", {
+      ...options,
+      json: input,
+      schema: schemas.resolveIssuesResponse,
     });
   }
 

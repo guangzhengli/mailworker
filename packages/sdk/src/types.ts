@@ -330,6 +330,8 @@ export interface Delivery {
   readonly lastError: string | null;
   readonly approvedBy: string | null;
   readonly approvedAt: string | null;
+  readonly resolvedBy: string | null;
+  readonly resolvedAt: string | null;
   readonly createdAt: string;
   readonly updatedAt: string;
 }
@@ -383,7 +385,15 @@ export interface SendBatchResult {
 export interface ListDeliveriesQuery extends PageQuery {
   readonly status?: DeliveryStatus;
   readonly identity?: string;
+  /** Only failed, bounced, rejected or complained sends, still open or already resolved. */
+  readonly issue?: "open" | "resolved";
   readonly q?: string;
+}
+
+export interface ResolveIssuesInput {
+  /** Resolve issues whose status changed at or before this ISO time. Default: now. */
+  readonly before?: string;
+  readonly identity?: string;
 }
 
 export interface WaitForDeliveryOptions extends RequestOptions {

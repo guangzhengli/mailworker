@@ -67,6 +67,11 @@ Human control-plane code can call `approveDelivery(id)` or
 `rejectDelivery(id, reason)`. Both require `message:approve`, and the server
 refuses identity-bound Agent credentials even if that scope was misconfigured.
 
+Failed, bounced, rejected and complained sends stay open as issues until someone
+handles them. `listDeliveries({ issue: "open" })` lists them, `resolveDelivery(id)`
+and `reopenDelivery(id)` mark one, and `resolveIssues({ before })` marks every issue
+up to a moment. These follow the same `message:approve` rule.
+
 ## Bounded pagination
 
 Paginators require `maxItems`; there is no unbounded “fetch everything” mode.
