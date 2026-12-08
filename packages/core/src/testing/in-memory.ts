@@ -4,7 +4,6 @@ import type {
   AgentIdentity,
   ApiKey,
   Caller,
-  Delivery,
   DomainEvent,
   DomainRouting,
   Inbox,
@@ -22,6 +21,7 @@ import type {
 import {
   CROCKFORD,
   clampLimit,
+  Delivery,
   EmailAddress,
   invalidArgument,
   LabelName,
@@ -69,6 +69,7 @@ import type {
   NoteRepository,
   ParsedAttachment,
   ParsedInbound,
+  ResolveIssuesInput,
   Secrets,
   SuppressionList,
   Waiter,
@@ -893,6 +894,13 @@ export class InMemoryDeliveries implements DeliveryRepository {
   async list(ctx: Caller, query: ListDeliveriesQuery): Promise<Page<Delivery>> {
     let rows = scoped(this.rows, ctx);
     if (query.status !== undefined) rows = rows.filter((row) => row.status === query.status);
+    if (query.statusIn !== undefined) {
+      const statuses = query.statusIn;
+      rows = rows.filter((row) => statuses.includes(row.status));
+    }
+    if (query.resolved !== undefined) {
+      rows = rows.filter((row) => (row.resolvedAt !== null) === query.resolved);
+    }
     if (query.identityId !== undefined) {
       rows = rows.filter((row) => row.identityId === query.identityId);
     }
@@ -906,6 +914,38 @@ export class InMemoryDeliveries implements DeliveryRepository {
         row.createdAt.getTime() >= since.getTime() &&
         row.status !== "rejected",
     ).length;
+  }
+
+  async setResolution(
+    ctx: Caller,
+    deliveryId: Ulid,
+    resolution: { readonly at: Date; readonly by: string } | null,
+  ): Promise<void> {
+    const rows = scoped(this.rows, ctx);
+    const index = rows.findIndex((row) => row.id === deliveryId);
+    if (index < 0) return;
+    rows[index] = {
+      ...rows[index]!,
+      resolvedAt: resolution?.at ?? null,
+      resolvedBy: resolution?.by ?? null,
+    };
+  }
+
+  async resolveIssues(ctx: Caller, input: ResolveIssuesInput): Promise<number> {
+    const rows = scoped(this.rows, ctx);
+    let resolved = 0;
+    rows.forEach((row, index) => {
+      if (
+        row.resolvedAt === null &&
+        Delivery.isProblem(row.status) &&
+        row.statusChangedAt.getTime() <= input.upTo.getTime() &&
+        (input.identityId === undefined || row.identityId === input.identityId)
+      ) {
+        rows[index] = { ...row, resolvedAt: input.at, resolvedBy: input.by };
+        resolved += 1;
+      }
+    });
+    return resolved;
   }
 
   async stageDispatch(ctx: Caller, deliveryId: Ulid, now: Date): Promise<boolean> {

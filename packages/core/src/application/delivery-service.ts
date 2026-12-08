@@ -236,6 +236,34 @@ export function createDeliveryService(deps: DeliveryDeps) {
     return decodePayload(bytes);
   }
 
+  async function setResolution(
+    ctx: Caller,
+    deliveryId: Ulid,
+    resolved: boolean,
+  ): Promise<Delivery> {
+    Caller.require(ctx, "message:approve");
+    assertIndependentApprover(ctx);
+    const delivery = await deps.deliveries.findById(ctx, deliveryId);
+    if (delivery === null) {
+      throw notFound("message_not_found", `No delivery ${deliveryId}.`, { deliveryId });
+    }
+    assertDeliveryAccess(ctx, delivery);
+    if (!Delivery.isProblem(delivery.status)) {
+      throw new DomainError(
+        "invalid_state_transition",
+        `Delivery ${deliveryId} is ${delivery.status}; only failed, bounced, rejected or complained sends can be resolved.`,
+        { deliveryId, status: delivery.status },
+      );
+    }
+    const resolution = resolved ? { at: deps.clock.now(), by: ctx.subject } : null;
+    await deps.deliveries.setResolution(ctx, deliveryId, resolution);
+    return {
+      ...delivery,
+      resolvedAt: resolution?.at ?? null,
+      resolvedBy: resolution?.by ?? null,
+    };
+  }
+
   async function publishStagedDispatch(ctx: Caller, deliveryId: Ulid): Promise<void> {
     await deps.dispatchQueue.enqueue(ctx, deliveryId);
   }
@@ -1292,15 +1320,31 @@ export function createDeliveryService(deps: DeliveryDeps) {
       return rejected;
     },
 
-    /**
-     * One send and everything that has happened to it — what `mailworker status`
-     * prints.
-     *
-     * The events come back even when none of them changed the status. An event
-     * the state machine refused (out of order, or after a terminal state) is
-     * still a fact about what the provider said, and the case where someone
-     * reaches for this is exactly the case where that fact is the answer.
-     */
+    async resolve(ctx: Caller, deliveryId: Ulid): Promise<Delivery> {
+      return await setResolution(ctx, deliveryId, true);
+    },
+
+    async reopen(ctx: Caller, deliveryId: Ulid): Promise<Delivery> {
+      return await setResolution(ctx, deliveryId, false);
+    },
+
+    async resolveAll(
+      ctx: Caller,
+      input: { readonly upTo?: Date; readonly identityId?: Ulid } = {},
+    ): Promise<number> {
+      Caller.require(ctx, "message:approve");
+      assertIndependentApprover(ctx);
+      const now = deps.clock.now();
+      const upTo =
+        input.upTo === undefined || input.upTo.getTime() > now.getTime() ? now : input.upTo;
+      return await deps.deliveries.resolveIssues(ctx, {
+        upTo,
+        at: now,
+        by: ctx.subject,
+        ...(input.identityId === undefined ? {} : { identityId: input.identityId }),
+      });
+    },
+
     async timeline(
       ctx: Caller,
       deliveryId: Ulid,

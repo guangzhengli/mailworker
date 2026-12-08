@@ -190,6 +190,14 @@ export interface DeliveryRepository {
   resolveAccount(providerId: string): Promise<AccountId | null>;
   list(ctx: Caller, query: ListDeliveriesQuery): Promise<Page<Delivery>>;
   countSince(ctx: Caller, identityId: Ulid | null, since: Date): Promise<number>;
+  /** Marks one delivery handled, or clears that with `null`. */
+  setResolution(
+    ctx: Caller,
+    deliveryId: Ulid,
+    resolution: { readonly at: Date; readonly by: string } | null,
+  ): Promise<void>;
+  /** Marks every unresolved issue whose status changed at or before `upTo`; returns the count. */
+  resolveIssues(ctx: Caller, input: ResolveIssuesInput): Promise<number>;
   /** Durable dispatch outbox. Queue publication may fail after D1 accepted a send. */
   /** Returns true when this call created the recovery row. */
   stageDispatch(ctx: Caller, deliveryId: Ulid, now: Date): Promise<boolean>;
@@ -240,9 +248,17 @@ export interface DispatchOutboxEntry {
   readonly createdAt: Date;
 }
 
+export interface ResolveIssuesInput {
+  readonly upTo: Date;
+  readonly identityId?: Ulid;
+  readonly at: Date;
+  readonly by: string;
+}
+
 export interface ListDeliveriesQuery extends PageRequest {
   readonly status?: DeliveryStatus;
   readonly statusIn?: readonly DeliveryStatus[];
+  readonly resolved?: boolean;
   readonly identityId?: Ulid;
   readonly source?: DeliverySource;
   readonly q?: string;

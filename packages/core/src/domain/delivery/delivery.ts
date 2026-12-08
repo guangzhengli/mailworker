@@ -72,6 +72,9 @@ export interface Delivery {
   readonly lastError: string | null;
   readonly approvedBy: string | null;
   readonly approvedAt: Date | null;
+  /** Set when someone marks a failed send as handled; clears it from the issue count. */
+  readonly resolvedAt: Date | null;
+  readonly resolvedBy: string | null;
 
   readonly createdAt: Date;
   readonly updatedAt: Date;
@@ -123,6 +126,8 @@ export const Delivery = {
       lastError: null,
       approvedBy: null,
       approvedAt: null,
+      resolvedAt: null,
+      resolvedBy: null,
       createdAt: input.now,
       updatedAt: input.now,
       statusChangedAt: input.now,
@@ -135,6 +140,13 @@ export const Delivery = {
 
   isTerminal(status: DeliveryStatus): boolean {
     return TERMINAL.has(status);
+  },
+
+  /** Statuses that count as an issue someone should look at. */
+  PROBLEM_STATUSES: ["bounced", "failed", "rejected", "complained"] as const,
+
+  isProblem(status: DeliveryStatus): boolean {
+    return (Delivery.PROBLEM_STATUSES as readonly DeliveryStatus[]).includes(status);
   },
 
   transitionTo(
