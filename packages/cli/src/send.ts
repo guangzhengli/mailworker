@@ -13,6 +13,7 @@ import type {
   DeliveryDto,
   DeliveryTimelineDto,
   DiagnosticsDto,
+  ResolveIssuesResponse,
   SendResponse,
 } from "@mailworker/contract";
 import { ExitCode } from "@mailworker/contract";
@@ -157,13 +158,63 @@ export function rejectCommand(client: () => Client): Command {
     });
 }
 
-/**
- * `mailworker doctor` — the command none of the reference projects has.
- *
- * Everything it checks fails silently otherwise. Exit 1 on any hard failure, so
- * it can be a deployment gate rather than something a person is supposed to
- * remember to read.
- */
+export function issuesCommand(client: () => Client): Command {
+  return new Command("issues")
+    .description("List failed, bounced, rejected or complained sends nobody has resolved")
+    .option("--resolved", "list the ones already resolved instead")
+    .option("--limit <n>", "how many to return")
+    .option("--json")
+    .action(async (options: OutputOptions & { resolved?: boolean; limit?: string }) => {
+      const page = await client().get<{ items: DeliveryDto[]; cursor: string | null }>(
+        "/v1/send",
+        {
+          issue: options.resolved === true ? "resolved" : "open",
+          ...(options.limit === undefined ? {} : { limit: options.limit }),
+        },
+      );
+      emit(page, options, () => page.items.map(deliveryLine).join(""));
+    });
+}
+
+export function resolveCommand(client: () => Client): Command {
+  return new Command("resolve")
+    .argument("[ids...]")
+    .description("Mark sends as handled so they stop counting as open issues")
+    .option("--all", "resolve every open issue")
+    .option("--before <iso-time>", "with --all, only issues from before this moment")
+    .option("--json")
+    .action(
+      async (ids: string[], options: OutputOptions & { all?: boolean; before?: string }) => {
+        if (options.all === true) {
+          if (ids.length > 0) throw usage("Pass delivery ids or --all, not both.");
+          const result = await client().post<ResolveIssuesResponse>("/v1/send/resolve", {
+            ...(options.before === undefined ? {} : { before: options.before }),
+          });
+          emit(result, options, () => `Resolved ${result.resolved}\n`);
+          return;
+        }
+        if (options.before !== undefined) throw usage("--before only applies with --all.");
+        if (ids.length === 0) throw usage("Pass at least one delivery id, or --all.");
+        const resolved: DeliveryDto[] = [];
+        for (const id of ids) {
+          resolved.push(await client().post<DeliveryDto>(`/v1/send/${id}/resolve`));
+        }
+        emit(resolved, options, () => resolved.map(deliveryLine).join(""));
+      },
+    );
+}
+
+export function reopenCommand(client: () => Client): Command {
+  return new Command("reopen")
+    .argument("<id>")
+    .description("Count a resolved send as an open issue again")
+    .option("--json")
+    .action(async (id: string, options: OutputOptions) => {
+      const delivery = await client().post<DeliveryDto>(`/v1/send/${id}/reopen`);
+      emit(delivery, options, () => deliveryLine(delivery));
+    });
+}
+
 export function doctorCommand(client: () => Client): Command {
   return new Command("doctor")
     .description("Check DNS, sending status and bindings")

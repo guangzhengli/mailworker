@@ -108,6 +108,9 @@ export function deliveryDetail(timeline: DeliveryTimelineDto): string {
     lines.push(`Provider:   ${delivery.providerMessageId}`);
   if (delivery.rejectReason !== null) lines.push(`Rejected:   ${delivery.rejectReason}`);
   if (delivery.lastError !== null) lines.push(`Error:      ${delivery.lastError}`);
+  if (delivery.resolvedAt !== null) {
+    lines.push(`Resolved:   ${delivery.resolvedAt} by ${delivery.resolvedBy ?? "unknown"}`);
+  }
   if (delivery.approvedBy !== null) {
     lines.push(`Approved:   ${delivery.approvedBy} at ${delivery.approvedAt}`);
   }

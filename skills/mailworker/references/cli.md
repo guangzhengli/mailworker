@@ -132,6 +132,12 @@ SENDING — an irreversible outward action
   mailworker reject <delivery-id> [--reason text]
       Releases a send held for a human. Needs the message:approve scope, which
       an agent should NOT have — that separation is the point of the queue.
+  mailworker issues [--resolved] [--limit n]
+      Failed, bounced, rejected or complained sends that nobody has resolved.
+  mailworker resolve <delivery-id...> | --all [--before iso-time]
+  mailworker reopen <delivery-id>
+      Marks issues handled, or open again. Same message:approve rule as
+      approve: a human acknowledges a failure, not the agent that caused it.
 
   mailworker doctor  (admin only)
       Checks MX, SPF, DKIM, DMARC, sending-domain verification and the

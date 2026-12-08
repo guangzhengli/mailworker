@@ -19,7 +19,10 @@ import {
 import {
   approveCommand,
   doctorCommand,
+  issuesCommand,
   rejectCommand,
+  reopenCommand,
+  resolveCommand,
   sendCommand,
   statusCommand,
 } from "@cli/send";
@@ -54,6 +57,9 @@ export function buildProgram(makeClient: (options: GlobalOptions) => Client): Co
   program.addCommand(statusCommand(client));
   program.addCommand(approveCommand(client));
   program.addCommand(rejectCommand(client));
+  program.addCommand(issuesCommand(client));
+  program.addCommand(resolveCommand(client));
+  program.addCommand(reopenCommand(client));
   program.addCommand(doctorCommand(client));
   program.addCommand(envCommand(client));
   program.addCommand(keysCommand(client));
