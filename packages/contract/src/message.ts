@@ -198,18 +198,31 @@ export const listMessagesQuery = pageQuery.extend({
 
 export type ListMessagesQuery = z.infer<typeof listMessagesQuery>;
 
-/**
- * `GET /v1/messages/wait`, the operation the CLI is shaped around.
- *
- * `timeout` accepts `30s` as readily as `30000`, because the person typing it is
- * usually a person. A timeout is an outcome here, not an error — see
- * `waitResponse`.
- *
- * The response is the whole message. There is deliberately no server-side
- * "extract the code" mode: which part of a body matters depends on the flow,
- * and a caller that can read the body at all can decide that better than a
- * regular expression here can.
- */
+/** Same filters as listing; every unread match received at or before `before` becomes read. */
+export const markAllReadBody = z.strictObject({
+  inbox: ulid.optional(),
+  direction: z.enum(["inbound", "outbound"]).optional(),
+  from: emailAddress.optional(),
+  label: z.string().optional(),
+  starred: z.boolean().optional(),
+  archived: z.boolean().optional(),
+  muted: z.boolean().optional(),
+  q: z.string().min(1).max(256).optional(),
+  before: z.iso.datetime({ offset: true }).optional(),
+});
+
+export type MarkAllReadBody = z.infer<typeof markAllReadBody>;
+
+/** Above this many, `ids` is null and the change can only be undone by filter. */
+export const MARK_ALL_READ_ID_LIMIT = 1000;
+
+export const markAllReadResponse = z.object({
+  updated: z.number().int().nonnegative(),
+  ids: z.array(z.string()).nullable(),
+});
+
+export type MarkAllReadResponse = z.infer<typeof markAllReadResponse>;
+
 export const waitQuery = z
   .object({
     inbox: ulid.optional(),
