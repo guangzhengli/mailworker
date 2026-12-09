@@ -29,6 +29,8 @@ import type {
   ListDeliveriesQuery,
   ListInboxesQuery,
   ListMessagesQuery,
+  MarkAllReadInput,
+  MarkAllReadResult,
   Message,
   MessageSummary,
   MintedApiKey,
@@ -234,6 +236,19 @@ export class MailworkerClient {
       ...options,
       json: input,
       schema: schemas.messageSummary,
+    });
+  }
+
+  /** Marks every unread message matching the filters as read; returns what changed. */
+  async markAllRead(
+    input: MarkAllReadInput = {},
+    options: RequestOptions = {},
+  ): Promise<MarkAllReadResult> {
+    validateInput(schemas.markAllRead, input);
+    return await this.#request("POST", "/v1/messages/read", {
+      ...options,
+      json: input,
+      schema: schemas.markAllReadResponse,
     });
   }
 

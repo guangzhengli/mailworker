@@ -72,6 +72,10 @@ handles them. `listDeliveries({ issue: "open" })` lists them, `resolveDelivery(i
 and `reopenDelivery(id)` mark one, and `resolveIssues({ before })` marks every issue
 up to a moment. These follow the same `message:approve` rule.
 
+`markAllRead({ inbox, label, q, before })` marks every unread message that matches
+the filters as read and returns the ids it changed, so a caller can undo it with
+`updateMessages(ids, { seen: false })`.
+
 ## Bounded pagination
 
 Paginators require `maxItems`; there is no unbounded “fetch everything” mode.

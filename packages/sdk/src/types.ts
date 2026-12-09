@@ -219,6 +219,25 @@ export interface ListMessagesQuery extends PageQuery {
   readonly after?: string;
 }
 
+export interface MarkAllReadInput {
+  readonly inbox?: string;
+  readonly direction?: "inbound" | "outbound";
+  readonly from?: string;
+  readonly label?: string;
+  readonly starred?: boolean;
+  readonly archived?: boolean;
+  readonly muted?: boolean;
+  readonly q?: string;
+  /** Only mail received at or before this ISO time. Default: now. */
+  readonly before?: string;
+}
+
+export interface MarkAllReadResult {
+  readonly updated: number;
+  /** The ids that changed, for undo; null when more than 1000 changed. */
+  readonly ids: readonly string[] | null;
+}
+
 export interface UpdateMessageInput {
   readonly seen?: boolean;
   readonly starred?: boolean;

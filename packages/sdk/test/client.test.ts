@@ -384,6 +384,22 @@ describe("MailworkerClient safety", () => {
     expect(JSON.parse(String(init.body))).toEqual({ reason: "Wrong recipient" });
   });
 
+  it("marks a filtered view read", async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>(async () =>
+      Response.json({
+        updated: 2,
+        ids: ["01ARZ3NDEKTSV4RRFFQ69G5FAV", "01ARZ3NDEKTSV4RRFFQ69G5FAW"],
+      }),
+    );
+    const result = await client(fetch).markAllRead({
+      inbox: "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+      before: "2026-08-12T00:00:00.000Z",
+    });
+    expect(result.updated).toBe(2);
+    expect(String(fetch.mock.calls[0]![0])).toContain("/v1/messages/read");
+    await expect(client(fetch).markAllRead({ before: "soon" })).rejects.toThrow();
+  });
+
   it("resolves issues and reads servers that predate resolution", async () => {
     const fetch = vi.fn<typeof globalThis.fetch>(async (input) =>
       String(input).endsWith("/v1/send/resolve")
