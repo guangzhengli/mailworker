@@ -1,8 +1,14 @@
-import type { UpdateMessageBody, WaitResponse } from "@mailworker/contract";
+import type {
+  MarkAllReadResponse,
+  UpdateMessageBody,
+  WaitResponse,
+} from "@mailworker/contract";
 import {
   createNoteBody,
   ingestRawQuery,
   listMessagesQuery,
+  MARK_ALL_READ_ID_LIMIT,
+  markAllReadBody,
   seenBody,
   toMessageDto,
   toMessageSummaryDto,
@@ -52,6 +58,22 @@ export const messages = new Hono<HttpEnv>()
       }),
     );
     return c.json({ items: page.items.map(toMessageSummaryDto), cursor: page.cursor });
+  })
+
+  .post("/read", async (c) => {
+    const parsed = markAllReadBody.safeParse(await c.req.json().catch(() => ({})));
+    if (!parsed.success) return invalid(c, parsed.error);
+    const { inbox, before, ...filters } = parsed.data;
+    const ids = await c.var.services.mailbox.markAllRead(
+      c.var.caller,
+      compact({ ...filters, inboxId: inbox }),
+      before === undefined ? {} : { before: new Date(before) },
+    );
+    const body: MarkAllReadResponse = {
+      updated: ids.length,
+      ids: ids.length > MARK_ALL_READ_ID_LIMIT ? null : ids,
+    };
+    return c.json(body);
   })
 
   .patch("/", async (c) => {

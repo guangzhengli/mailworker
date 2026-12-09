@@ -28,7 +28,19 @@ import { D1Labels, rethrowLabelError } from "@web/workers/adapters/d1-labels";
 import type { AttachmentRow, MessageRow } from "@web/workers/adapters/schema";
 import { attachments, messages } from "@web/workers/adapters/schema";
 import type { SQL } from "drizzle-orm";
-import { and, asc, count, desc, eq, gte, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  sql,
+} from "drizzle-orm";
 
 export class D1Messages implements MessageRepository {
   constructor(
@@ -212,6 +224,29 @@ export class D1Messages implements MessageRepository {
       );
     }
     return hydrated;
+  }
+
+  async count(ctx: Caller, query: ListMessagesQuery): Promise<number> {
+    const [row] = await this.db
+      .select({ value: count() })
+      .from(messages)
+      .where(and(eq(messages.accountId, ctx.accountId), ...listFilters(ctx, query)));
+    return row?.value ?? 0;
+  }
+
+  async markAllSeen(ctx: Caller, query: ListMessagesQuery, before: Date): Promise<Ulid[]> {
+    const updated = await this.db
+      .update(messages)
+      .set({ seen: true })
+      .where(
+        and(
+          eq(messages.accountId, ctx.accountId),
+          ...listFilters(ctx, { ...query, seen: false }),
+          lte(messages.receivedAt, toIsoText(before)),
+        ),
+      )
+      .returning({ id: messages.id });
+    return updated.map((row) => row.id as Ulid);
   }
 
   async setSeen(ctx: Caller, id: Ulid, seen: boolean): Promise<void> {
