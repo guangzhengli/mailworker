@@ -13,6 +13,7 @@ import {
   lsCommand,
   noteCommand,
   notesCommand,
+  readAllCommand,
   seenCommand,
   updateCommand,
 } from "@cli/messages";
@@ -46,6 +47,7 @@ export function buildProgram(makeClient: (options: GlobalOptions) => Client): Co
   program.addCommand(lsCommand(client));
   program.addCommand(getCommand(client));
   program.addCommand(seenCommand(client));
+  program.addCommand(readAllCommand(client));
   program.addCommand(updateCommand(client));
   program.addCommand(labelsCommand(client));
   program.addCommand(noteCommand(client));

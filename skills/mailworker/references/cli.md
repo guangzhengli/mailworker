@@ -84,6 +84,9 @@ RECEIVING
       what the sender wrote — use --raw for that. --raw writes the original MIME
       to stdout; redirect it to a .eml file.
   mailworker seen <id> [--unseen]
+  mailworker read-all [--inbox id] [--from a@b] [--label name] [-q text] [--before iso-time]
+      Marks every unread match as read. Read state is shared with the dashboard:
+      only do this for mail a person does not need to see.
   mailworker update <id...> [--read|--unread] [--star|--unstar]
                     [--archive|--unarchive] [--label name]... [--unlabel name]... [--json]
   mailworker labels [--json]

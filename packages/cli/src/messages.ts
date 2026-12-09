@@ -13,6 +13,7 @@ import {
 import { fetchPage, type PaginationOptions } from "@cli/pagination";
 import type {
   LabelUsageDto,
+  MarkAllReadResponse,
   MessageDto,
   MessageSummaryDto,
   NoteDto,
@@ -125,6 +126,37 @@ export function injectCommand(client: () => Client): Command {
           : `${result.outcome}  ${result.message.id}\n`,
       );
     });
+}
+
+export function readAllCommand(client: () => Client): Command {
+  return new Command("read-all")
+    .description("Mark every unread message matching the filters as read")
+    .option("--inbox <id>", "only this inbox")
+    .option("--from <address>", "only from this sender")
+    .option("--label <name>", "only messages with this label")
+    .option("-q, --q <text>", "only messages matching this search")
+    .option("--before <iso-time>", "only mail received at or before this moment")
+    .option("--json")
+    .action(
+      async (
+        options: OutputOptions & {
+          inbox?: string;
+          from?: string;
+          label?: string;
+          q?: string;
+          before?: string;
+        },
+      ) => {
+        const result = await client().post<MarkAllReadResponse>("/v1/messages/read", {
+          ...(options.inbox === undefined ? {} : { inbox: options.inbox }),
+          ...(options.from === undefined ? {} : { from: options.from }),
+          ...(options.label === undefined ? {} : { label: options.label }),
+          ...(options.q === undefined ? {} : { q: options.q }),
+          ...(options.before === undefined ? {} : { before: options.before }),
+        });
+        emit(result, options, () => `Marked ${result.updated} as read\n`);
+      },
+    );
 }
 
 export function seenCommand(client: () => Client): Command {
