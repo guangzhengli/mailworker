@@ -285,6 +285,35 @@ export function createMailboxService(deps: MailboxDeps) {
       });
     },
 
+    async countMessages(ctx: Caller, query: ListMessagesQuery = {}): Promise<number> {
+      Caller.require(ctx, "message:read");
+      const identityId = resourceIdentity(ctx);
+      return await deps.messages.count(ctx, {
+        ...query,
+        ...(identityId === null ? {} : { identityId }),
+      });
+    },
+
+    /** Marks every unread message matching `query` as read, up to `before` (default: now). */
+    async markAllRead(
+      ctx: Caller,
+      query: ListMessagesQuery = {},
+      options: { readonly before?: Date } = {},
+    ): Promise<Ulid[]> {
+      Caller.require(ctx, "message:read");
+      const identityId = resourceIdentity(ctx);
+      const now = deps.clock.now();
+      const before =
+        options.before === undefined || options.before.getTime() > now.getTime()
+          ? now
+          : options.before;
+      return await deps.messages.markAllSeen(
+        ctx,
+        { ...query, ...(identityId === null ? {} : { identityId }) },
+        before,
+      );
+    },
+
     async getMessage(ctx: Caller, id: Ulid): Promise<Message> {
       Caller.require(ctx, "message:read");
       const message = await deps.messages.findById(ctx, id);

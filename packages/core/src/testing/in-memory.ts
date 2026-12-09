@@ -240,17 +240,12 @@ export class InMemoryInboxes implements InboxRepository {
   }
 
   async findExpired(ctx: Caller, expiredBefore: Date, limit: number): Promise<Inbox[]> {
-    return (
-      scoped(this.rows, ctx)
-        .filter(
-          (row) => row.expiresAt !== null && row.expiresAt.getTime() <= expiredBefore.getTime(),
-        )
-        // Oldest expiry first, as the port promises. Without the sort a sweep
-        // capped by `limit` would revisit the same recent rows and never reach the
-        // oldest ones — the backlog it exists to drain.
-        .sort((a, b) => a.expiresAt!.getTime() - b.expiresAt!.getTime())
-        .slice(0, limit)
-    );
+    return scoped(this.rows, ctx)
+      .filter(
+        (row) => row.expiresAt !== null && row.expiresAt.getTime() <= expiredBefore.getTime(),
+      )
+      .sort((a, b) => a.expiresAt!.getTime() - b.expiresAt!.getTime())
+      .slice(0, limit);
   }
 
   async deleteById(ctx: Caller, id: Ulid): Promise<void> {
@@ -352,6 +347,29 @@ export class InMemoryMessages implements MessageRepository {
   }
 
   async list(ctx: Caller, query: ListMessagesQuery): Promise<Page<MessageSummary>> {
+    const rows = this.matching(ctx, query);
+    const page = paginate(rows, query);
+    return {
+      items: page.items.map((row) =>
+        Message.summarize(this.withLabels(ctx, row), this.notes.forMessage(ctx, row.id).length),
+      ),
+      cursor: page.cursor,
+    };
+  }
+
+  async count(ctx: Caller, query: ListMessagesQuery): Promise<number> {
+    return this.matching(ctx, query).length;
+  }
+
+  async markAllSeen(ctx: Caller, query: ListMessagesQuery, before: Date): Promise<Ulid[]> {
+    const ids = this.matching(ctx, { ...query, seen: false })
+      .filter((row) => row.receivedAt.getTime() <= before.getTime())
+      .map((row) => row.id);
+    await this.updateState(ctx, ids, { seen: true });
+    return ids;
+  }
+
+  private matching(ctx: Caller, query: ListMessagesQuery): Message[] {
     let rows = scoped(this.rows, ctx);
     if (query.id !== undefined) rows = rows.filter((row) => row.id === query.id);
     if (query.starred !== undefined) rows = rows.filter((row) => row.starred === query.starred);
@@ -397,13 +415,7 @@ export class InMemoryMessages implements MessageRepository {
               return wanted.every((token) => found.has(token));
             });
     }
-    const page = paginate(rows, query);
-    return {
-      items: page.items.map((row) =>
-        Message.summarize(this.withLabels(ctx, row), this.notes.forMessage(ctx, row.id).length),
-      ),
-      cursor: page.cursor,
-    };
+    return rows;
   }
 
   async listThread(ctx: Caller, threadId: ThreadId): Promise<Message[]> {

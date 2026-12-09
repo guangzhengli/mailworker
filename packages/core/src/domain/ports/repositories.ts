@@ -93,6 +93,9 @@ export interface MessageRepository {
     options: MessageLabelChanges,
   ): Promise<void>;
   setSeen(ctx: Caller, id: Ulid, seen: boolean): Promise<void>;
+  /** Marks every unread match received at or before `before` as read; returns their ids. */
+  markAllSeen(ctx: Caller, query: ListMessagesQuery, before: Date): Promise<Ulid[]>;
+  count(ctx: Caller, query: ListMessagesQuery): Promise<number>;
   /**
    * How many messages we sent from `from` to `to` since `since`.
    * Feeds `LoopBreakerPolicy.exchangesInWindow`.
