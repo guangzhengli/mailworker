@@ -8,7 +8,10 @@ import { toast } from "sonner";
 import { useTranslations } from "use-intl";
 
 export type MailActionResult =
-  | { readonly ok: true }
+  | {
+      readonly ok: true;
+      readonly markedRead?: { readonly count: number; readonly ids: readonly string[] | null };
+    }
   | { readonly error: { readonly code: string; readonly message: string } };
 
 export interface MessageChange {

@@ -535,6 +535,12 @@ export const zh = {
     archive: "归档",
     unarchive: "取消归档",
     markRead: "标为已读",
+    markAllRead: "全部标为已读",
+    markAllReadTitle: "将 {count} 封未读邮件标为已读？",
+    markAllReadBody:
+      "只影响“{scope}”中现有的邮件，之后收到的新邮件仍是未读；星标和标签不受影响。",
+    markAllReadNoUndo: "数量较多，这次操作不能撤销。",
+    markedAllRead: "{count, plural, =0 {没有需要标记的邮件} other {已将 # 封邮件标为已读}}",
     markUnread: "标为未读",
     star: "加星标",
     unstar: "取消星标",

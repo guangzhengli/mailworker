@@ -559,6 +559,14 @@ export const en = {
     archive: "Archive",
     unarchive: "Unarchive",
     markRead: "Mark as read",
+    markAllRead: "Mark all as read",
+    markAllReadTitle:
+      "{count, plural, one {Mark # unread email as read?} other {Mark # unread emails as read?}}",
+    markAllReadBody:
+      "Only mail in {scope} that is already here is marked. Mail arriving after this stays unread, and stars and labels are kept.",
+    markAllReadNoUndo: "This many cannot be undone in one step.",
+    markedAllRead:
+      "{count, plural, =0 {Nothing left to mark} one {# email marked as read} other {# emails marked as read}}",
     markUnread: "Mark as unread",
     star: "Star",
     unstar: "Remove star",

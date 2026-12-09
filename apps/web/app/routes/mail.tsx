@@ -1,3 +1,4 @@
+import { MARK_ALL_READ_ID_LIMIT } from "@mailworker/contract";
 import { EmailAddress, isDomainError, Ulid } from "@mailworker/core";
 import { can, page } from "@web/app/auth";
 import { useCompose } from "@web/app/components/compose-panel";
@@ -8,6 +9,17 @@ import {
   type MessageChange,
   useMessageUpdater,
 } from "@web/app/components/mail-ui";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@web/app/components/ui/alert-dialog";
 import { Button } from "@web/app/components/ui/button";
 import { Checkbox } from "@web/app/components/ui/checkbox";
 import {
@@ -25,6 +37,7 @@ import {
   mailHref,
   queryFor,
   readFilters,
+  searchFor,
   senderName,
   VIEW_LABEL,
 } from "@web/app/mail";
@@ -35,6 +48,7 @@ import {
   ArchiveRestoreIcon,
   BellIcon,
   BellOffIcon,
+  CheckCheckIcon,
   ChevronsUpDownIcon,
   InboxIcon,
   MailIcon,
@@ -46,7 +60,15 @@ import {
   XIcon,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Form, Link, Outlet, useNavigate, useParams, useRouteLoaderData } from "react-router";
+import {
+  Form,
+  Link,
+  Outlet,
+  useFetcher,
+  useNavigate,
+  useParams,
+  useRouteLoaderData,
+} from "react-router";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
 import type { Route } from "./+types/mail";
@@ -56,6 +78,16 @@ export const meta: Route.MetaFunction = ({ matches }) => [
 ];
 
 const PAGE_SIZE = 50;
+const UNDO_CHUNK = 100;
+
+/** The list query behind a filter set, without paging. */
+function viewQuery(filters: MailFilters) {
+  return {
+    ...queryFor(filters),
+    ...(filters.inbox === null ? {} : { inboxId: Ulid.parse(filters.inbox) }),
+    ...(filters.agent === null ? {} : { identityId: Ulid.parse(filters.agent) }),
+  };
+}
 
 export async function loader({ context, request }: Route.LoaderArgs) {
   return await page(context, request, async ({ caller, services, container }) => {
@@ -63,13 +95,15 @@ export async function loader({ context, request }: Route.LoaderArgs) {
     const filters = readFilters(url.searchParams);
     const cursor = url.searchParams.get("cursor");
 
-    const listed = await services.mailbox.listMessages(caller, {
-      ...queryFor(filters),
-      ...(filters.inbox === null ? {} : { inboxId: Ulid.parse(filters.inbox) }),
-      ...(filters.agent === null ? {} : { identityId: Ulid.parse(filters.agent) }),
-      ...(cursor === null ? {} : { cursor: Ulid.parse(cursor) }),
-      limit: PAGE_SIZE,
-    });
+    const loadedAt = new Date().toISOString();
+    const [listed, unreadCount] = await Promise.all([
+      services.mailbox.listMessages(caller, {
+        ...viewQuery(filters),
+        ...(cursor === null ? {} : { cursor: Ulid.parse(cursor) }),
+        limit: PAGE_SIZE,
+      }),
+      services.mailbox.countMessages(caller, { ...viewQuery(filters), seen: false }),
+    ]);
 
     const outbound = listed.items
       .filter((message) => message.direction === "outbound")
@@ -118,6 +152,8 @@ export async function loader({ context, request }: Route.LoaderArgs) {
             },
       agents: identities.map((identity) => ({ id: identity.id, name: identity.name })),
       mayManageInbox: can(caller, "inbox:write"),
+      unreadCount,
+      loadedAt,
     };
   });
 }
@@ -139,6 +175,33 @@ export async function action({ context, request }: Route.ActionArgs) {
           .filter((value) => value !== "");
 
       try {
+        if (form.get("intent") === "markAllRead") {
+          const scope = readFilters(new URLSearchParams(String(form.get("scope") ?? "")));
+          const before = new Date(String(form.get("before")));
+          const ids = await services.mailbox.markAllRead(
+            caller,
+            viewQuery(scope),
+            Number.isNaN(before.getTime()) ? {} : { before },
+          );
+          return {
+            ok: true,
+            markedRead: {
+              count: ids.length,
+              ids: ids.length > MARK_ALL_READ_ID_LIMIT ? null : ids,
+            },
+          };
+        }
+        if (form.get("intent") === "markUnread") {
+          const ids = form.getAll("id").map((id) => Ulid.parse(String(id)));
+          for (let start = 0; start < ids.length; start += UNDO_CHUNK) {
+            await services.mailbox.updateMessages(
+              caller,
+              ids.slice(start, start + UNDO_CHUNK),
+              { seen: false },
+            );
+          }
+          return { ok: true };
+        }
         if (form.get("intent") === "mute") {
           await services.mailbox.updateInbox(caller, Ulid.parse(String(form.get("inbox"))), {
             muted: form.get("muted") === "1",
@@ -329,7 +392,13 @@ export default function Mail({ loaderData }: Route.ComponentProps) {
             }}
           />
         ) : (
-          <FilterBar filters={filters} agents={agents} />
+          <FilterBar
+            filters={filters}
+            agents={agents}
+            unreadCount={loaderData.unreadCount}
+            loadedAt={loaderData.loadedAt}
+            scope={inbox?.address ?? filters.label ?? t(VIEW_LABEL[filters.view])}
+          />
         )}
 
         <div className="min-h-0 flex-1 overflow-y-auto">
@@ -546,9 +615,15 @@ function Chip({
 function FilterBar({
   filters,
   agents,
+  unreadCount,
+  loadedAt,
+  scope,
 }: {
   filters: MailFilters;
   agents: LoaderData["agents"];
+  unreadCount: number;
+  loadedAt: string;
+  scope: string;
 }) {
   const t = useTranslations();
   const agent = agents.find((candidate) => candidate.id === filters.agent) ?? null;
@@ -604,8 +679,100 @@ function FilterBar({
             {t("mail.clearFilters")}
           </Link>
         )}
+        {unreadCount > 0 && (
+          <MarkAllRead
+            filters={filters}
+            count={unreadCount}
+            loadedAt={loadedAt}
+            scope={scope}
+          />
+        )}
       </span>
     </div>
+  );
+}
+
+function MarkAllRead({
+  filters,
+  count,
+  loadedAt,
+  scope,
+}: {
+  filters: MailFilters;
+  count: number;
+  loadedAt: string;
+  scope: string;
+}) {
+  const t = useTranslations();
+  const fetcher = useFetcher<MailActionResult>();
+  const undo = useFetcher<MailActionResult>();
+  const shown = useRef<MailActionResult | null>(null);
+
+  useEffect(() => {
+    const result = fetcher.data;
+    if (fetcher.state !== "idle" || result === undefined || shown.current === result) return;
+    shown.current = result;
+    if ("error" in result) {
+      toast.error(t("mail.updateFailed"), { description: result.error.message });
+      return;
+    }
+    const marked = result.markedRead;
+    if (marked === undefined) return;
+    const ids = marked.ids;
+    toast.success(t("mail.markedAllRead", { count: marked.count }), {
+      ...(ids === null || ids.length === 0
+        ? {}
+        : {
+            action: {
+              label: t("mail.undo"),
+              onClick: () => {
+                const form = new FormData();
+                form.set("intent", "markUnread");
+                for (const id of ids) form.append("id", id);
+                undo.submit(form, { method: "post", action: "/mail" });
+              },
+            },
+          }),
+    });
+  }, [fetcher.data, fetcher.state, t, undo]);
+
+  return (
+    <AlertDialog>
+      <AlertDialogTrigger
+        render={
+          <button
+            type="button"
+            disabled={fetcher.state !== "idle"}
+            className="inline-flex items-center gap-1 text-sm text-secondary-text hover:text-title"
+          />
+        }
+      >
+        <CheckCheckIcon className="size-3.5" />
+        {t("mail.markAllRead")}
+      </AlertDialogTrigger>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{t("mail.markAllReadTitle", { count })}</AlertDialogTitle>
+          <AlertDialogDescription>
+            {t("mail.markAllReadBody", { scope })}
+            {count > MARK_ALL_READ_ID_LIMIT && ` ${t("mail.markAllReadNoUndo")}`}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
+          <AlertDialogAction
+            onClick={() =>
+              fetcher.submit(
+                { intent: "markAllRead", scope: searchFor(filters), before: loadedAt },
+                { method: "post", action: "/mail" },
+              )
+            }
+          >
+            {t("mail.markAllRead")}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }
 
