@@ -6,6 +6,7 @@ import { envCommand } from "@cli/environments";
 import { UsageError } from "@cli/errors";
 import { inboxCommand } from "@cli/inbox";
 import { identitiesCommand, keysCommand, webhooksCommand } from "@cli/keys";
+import { importCommand } from "@cli/mbox";
 import {
   getCommand,
   injectCommand,
@@ -43,6 +44,7 @@ export function buildProgram(makeClient: (options: GlobalOptions) => Client): Co
   const client = () => makeClient(program.opts<GlobalOptions>());
 
   program.addCommand(inboxCommand(client));
+  program.addCommand(importCommand(client));
   program.addCommand(capabilitiesCommand(client));
   program.addCommand(lsCommand(client));
   program.addCommand(getCommand(client));

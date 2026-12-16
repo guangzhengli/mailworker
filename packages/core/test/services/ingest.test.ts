@@ -399,3 +399,40 @@ describe("ingestion.ingest", () => {
     }
   });
 });
+
+it("imports history once, silently, with original dates and no sender trust", async () => {
+  const inbox = await h.seedInbox(`history@${TEST_DOMAIN}`, { kind: "persistent" });
+  const input = {
+    recipient: inbox.address,
+    envelopeFrom: "",
+    raw: rawEmail({ from: "user@example.org", to: inbox.address, subject: "past" }),
+    history: {
+      timestamp: 946684800000,
+      seen: true,
+      starred: false,
+      archived: true,
+      sent: false,
+    },
+  };
+  await expect(ingest(h.withScopes(["message:inject"]), input)).rejects.toMatchObject({
+    code: "forbidden",
+  });
+  const count = h.events.published.length;
+  await expect(ingest(h.ctx, input)).resolves.toMatchObject({
+    outcome: "stored",
+    message: {
+      origin: "imported",
+      trusted: false,
+      receivedAt: new Date(input.history.timestamp),
+      archivedAt: new Date(input.history.timestamp),
+    },
+  });
+  await expect(ingest(h.ctx, input)).resolves.toMatchObject({ outcome: "duplicate" });
+  await expect(
+    ingest(h.ctx, { ...input, history: { ...input.history, sent: true } }),
+  ).resolves.toMatchObject({
+    outcome: "stored",
+    message: { direction: "outbound", envelopeRecipient: null },
+  });
+  expect(h.events.published).toHaveLength(count);
+});

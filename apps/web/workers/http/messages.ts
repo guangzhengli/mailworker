@@ -18,7 +18,7 @@ import {
   waitQuery,
 } from "@mailworker/contract";
 import type { MessageChange } from "@mailworker/core";
-import { MAX_INBOUND_MESSAGE_BYTES, ThreadId, Ulid } from "@mailworker/core";
+import { Caller, MAX_INBOUND_MESSAGE_BYTES, ThreadId, Ulid } from "@mailworker/core";
 import { sanitizeHtml } from "@mailworker/mime";
 import type { HttpEnv } from "@web/workers/http/env";
 import { compact, failure, invalid } from "@web/workers/http/errors";
@@ -166,63 +166,98 @@ export const threads = new Hono<HttpEnv>().get("/:id", async (c) => {
   return c.json({ items: thread.map((m) => toMessageDto(m, dtoOptions)) });
 });
 
-export const ingest = new Hono<HttpEnv>().post("/raw", async (c) => {
-  const parsed = ingestRawQuery.safeParse(c.req.query());
-  if (!parsed.success) return invalid(c, parsed.error);
+export const ingest = new Hono<HttpEnv>()
+  .post("/history", async (c) => {
+    Caller.require(c.var.caller, "admin");
+    const { inbox, timestamp, folder, seen, starred } = c.req.query();
+    if (
+      !inbox ||
+      !timestamp ||
+      !/^\d{1,13}$/.test(timestamp) ||
+      !folder ||
+      !["inbox", "sent", "archive", "spam", "trash", "drafts"].includes(folder) ||
+      !["true", "false"].includes(seen ?? "") ||
+      !["true", "false"].includes(starred ?? "")
+    ) {
+      return failure(c, "invalid_argument", "Invalid historical message metadata.");
+    }
+    const raw = await readBodyUpTo(c.req.raw, MAX_INBOUND_MESSAGE_BYTES);
+    if (!raw?.byteLength)
+      return failure(c, "invalid_argument", "Expected a nonempty MIME message up to 25 MiB.");
+    const result = await c.var.services.ingestion.ingest(c.var.caller, {
+      recipient: inbox,
+      envelopeFrom: "",
+      raw,
+      history: {
+        timestamp: Number(timestamp),
+        sent: folder === "sent",
+        seen: seen === "true",
+        starred: starred === "true",
+        archived: folder !== "inbox" && folder !== "sent",
+      },
+    });
+    if (result.outcome === "stored")
+      return c.json({ outcome: "stored", id: result.message.id }, 201);
+    if (result.outcome === "duplicate") return c.json({ outcome: "duplicate", id: result.id });
+    return failure(c, "invalid_argument", "Inbox unavailable.");
+  })
+  .post("/raw", async (c) => {
+    const parsed = ingestRawQuery.safeParse(c.req.query());
+    if (!parsed.success) return invalid(c, parsed.error);
 
-  const declaredLength = Number(c.req.header("Content-Length"));
-  if (Number.isFinite(declaredLength) && declaredLength > MAX_INBOUND_MESSAGE_BYTES) {
-    return failure(
-      c,
-      "payload_too_large",
-      `Raw message exceeds the ${MAX_INBOUND_MESSAGE_BYTES} byte limit.`,
-      { max: MAX_INBOUND_MESSAGE_BYTES },
-    );
-  }
-
-  const raw = await readBodyUpTo(c.req.raw, MAX_INBOUND_MESSAGE_BYTES);
-  if (raw === null) {
-    return failure(
-      c,
-      "payload_too_large",
-      `Raw message exceeds the ${MAX_INBOUND_MESSAGE_BYTES} byte limit.`,
-      { max: MAX_INBOUND_MESSAGE_BYTES },
-    );
-  }
-  if (raw.byteLength === 0) {
-    return failure(c, "invalid_argument", "Send the raw message as the request body.");
-  }
-
-  const result = await c.var.services.ingestion.ingest(c.var.caller, {
-    recipient: parsed.data.to,
-    envelopeFrom: parsed.data.from ?? "inject@localhost",
-    raw,
-    origin: "injected",
-  });
-
-  switch (result.outcome) {
-    case "stored":
-      return c.json(
-        { outcome: "stored", message: toMessageDto(result.message, dtoOptions) },
-        201,
-      );
-    case "duplicate":
-      return c.json({ outcome: "duplicate", messageId: result.rfcMessageId });
-    case "unroutable":
-      return failure(c, "unroutable_address", `No inbox accepts mail at ${parsed.data.to}.`, {
-        reason: result.reason,
-      });
-    case "inbox_unavailable":
+    const declaredLength = Number(c.req.header("Content-Length"));
+    if (Number.isFinite(declaredLength) && declaredLength > MAX_INBOUND_MESSAGE_BYTES) {
       return failure(
         c,
-        "inbox_expired",
-        `The inbox at ${parsed.data.to} cannot receive mail.`,
-        {
-          reason: result.reason,
-        },
+        "payload_too_large",
+        `Raw message exceeds the ${MAX_INBOUND_MESSAGE_BYTES} byte limit.`,
+        { max: MAX_INBOUND_MESSAGE_BYTES },
       );
-  }
-});
+    }
+
+    const raw = await readBodyUpTo(c.req.raw, MAX_INBOUND_MESSAGE_BYTES);
+    if (raw === null) {
+      return failure(
+        c,
+        "payload_too_large",
+        `Raw message exceeds the ${MAX_INBOUND_MESSAGE_BYTES} byte limit.`,
+        { max: MAX_INBOUND_MESSAGE_BYTES },
+      );
+    }
+    if (raw.byteLength === 0) {
+      return failure(c, "invalid_argument", "Send the raw message as the request body.");
+    }
+
+    const result = await c.var.services.ingestion.ingest(c.var.caller, {
+      recipient: parsed.data.to,
+      envelopeFrom: parsed.data.from ?? "inject@localhost",
+      raw,
+      origin: "injected",
+    });
+
+    switch (result.outcome) {
+      case "stored":
+        return c.json(
+          { outcome: "stored", message: toMessageDto(result.message, dtoOptions) },
+          201,
+        );
+      case "duplicate":
+        return c.json({ outcome: "duplicate", messageId: result.rfcMessageId });
+      case "unroutable":
+        return failure(c, "unroutable_address", `No inbox accepts mail at ${parsed.data.to}.`, {
+          reason: result.reason,
+        });
+      case "inbox_unavailable":
+        return failure(
+          c,
+          "inbox_expired",
+          `The inbox at ${parsed.data.to} cannot receive mail.`,
+          {
+            reason: result.reason,
+          },
+        );
+    }
+  });
 
 /** Read an untrusted request body without ever accepting more than `limit`. */
 async function readBodyUpTo(request: Request, limit: number): Promise<Uint8Array | null> {

@@ -1,17 +1,22 @@
-import type { AttachmentMeta, DomainEvent, ThreadId, Ulid } from "@core/domain";
+import type { AttachmentMeta, DomainEvent, ThreadId } from "@core/domain";
 import {
   AddressResolutionPolicy,
   BlobKeys,
   Caller,
+  CROCKFORD,
   DomainError,
   encodeStoredMessageBody,
   Inbox,
+  invalidArgument,
   ListUnsubscribe,
+  MAX_STORED_ATTACHMENTS,
   MailboxAddress,
   Message,
   RfcMessageId,
   SenderTrust,
   ThreadingPolicy,
+  Ulid,
+  UNKNOWN_SENDER_AUTH,
 } from "@core/domain";
 import type {
   BlobStore,
@@ -39,7 +44,25 @@ export interface IngestionDeps {
   readonly mimeParser: MimeParser;
 }
 
+export interface HistoricalImport {
+  readonly timestamp: number;
+  readonly sent: boolean;
+  readonly seen: boolean;
+  readonly starred: boolean;
+  readonly archived: boolean;
+}
+
+function historicalId(time: number, random: Ulid): Ulid {
+  let prefix = "";
+  for (let i = 0; i < 10; i++) {
+    prefix = CROCKFORD.charAt(time % 32) + prefix;
+    time = Math.floor(time / 32);
+  }
+  return Ulid.parse(prefix + random.slice(10));
+}
+
 export interface IngestInboundEmailInput {
+  readonly history?: HistoricalImport;
   /** Envelope recipient, from the Email Routing handler. */
   readonly recipient: string;
   /** Envelope sender. Recorded for diagnostics; the From header is authoritative. */
@@ -51,7 +74,7 @@ export interface IngestInboundEmailInput {
 
 export type IngestResult =
   | { readonly outcome: "stored"; readonly message: Message; readonly inbox: Inbox }
-  | { readonly outcome: "duplicate"; readonly rfcMessageId: string }
+  | { readonly outcome: "duplicate"; readonly rfcMessageId: string; readonly id?: Ulid }
   | { readonly outcome: "unroutable"; readonly reason: string }
   | { readonly outcome: "inbox_unavailable"; readonly reason: string };
 
@@ -61,7 +84,8 @@ export const MAX_INBOUND_MESSAGE_BYTES = 25 * 1024 * 1024;
 export function createIngestionService(deps: IngestionDeps) {
   return {
     async ingest(ctx: Caller, input: IngestInboundEmailInput): Promise<IngestResult> {
-      Caller.require(ctx, "message:inject");
+      const h = input.history;
+      Caller.require(ctx, h ? "admin" : "message:inject");
       if (input.raw.byteLength > MAX_INBOUND_MESSAGE_BYTES) {
         throw new DomainError(
           "message_too_large",
@@ -78,6 +102,9 @@ export function createIngestionService(deps: IngestionDeps) {
       }
 
       const existing = await deps.inboxes.findByAddress(ctx, recipient.matchKey);
+      if (h && (existing?.kind !== "persistent" || existing.address !== recipient.routeKey)) {
+        throw invalidArgument("Select an existing permanent inbox.");
+      }
       const routing = await deps.domains.findRouting(ctx, recipient.domain);
       const resolution = AddressResolutionPolicy.resolve({
         recipient,
@@ -86,6 +113,7 @@ export function createIngestionService(deps: IngestionDeps) {
       });
 
       if (resolution.kind === "unroutable") {
+        if (h) return { outcome: "unroutable", reason: resolution.reason };
         await deps.events.publish([
           {
             type: "message.unroutable",
@@ -154,11 +182,40 @@ export function createIngestionService(deps: IngestionDeps) {
       }
 
       const parsed = await deps.mimeParser.parse(input.raw);
-      const messageUlid = deps.ids.ulid();
+      if (
+        h &&
+        (!Number.isSafeInteger(h.timestamp) ||
+          h.timestamp < 0 ||
+          h.timestamp > now.getTime() ||
+          parsed.attachments.length > MAX_STORED_ATTACHMENTS)
+      ) {
+        throw invalidArgument("Invalid historical date or attachment count.");
+      }
+      const messageUlid = h ? historicalId(h.timestamp, deps.ids.ulid()) : deps.ids.ulid();
+      const envelope = h?.sent ? null : recipient.routeKey;
       const rfcMessageId =
         parsed.rfcMessageId ??
         RfcMessageId.parse(`mw-${await deps.contentHasher.sha256(input.raw)}@${inbox.domain}`);
 
+      if (h) {
+        const previous = await deps.messages.findPlacement(
+          ctx,
+          inbox.id,
+          envelope,
+          rfcMessageId,
+        );
+        if (previous) {
+          const raw = previous.rawKey && (await deps.blobs.get(ctx, previous.rawKey));
+          if (
+            !raw ||
+            (await deps.contentHasher.sha256(raw)) !==
+              (await deps.contentHasher.sha256(input.raw))
+          ) {
+            throw invalidArgument("Message-ID collision. Review both originals.");
+          }
+          return { outcome: "duplicate", rfcMessageId, id: previous.id };
+        }
+      }
       const candidates = ThreadingPolicy.candidateIds(parsed.inReplyTo, parsed.references);
       const known =
         candidates.length > 0
@@ -197,8 +254,15 @@ export function createIngestionService(deps: IngestionDeps) {
         rfcMessageId,
         envelopeRecipient: recipient.routeKey,
         threadId: thread.threadId,
-        direction: "inbound",
-        origin: input.origin ?? "email",
+        direction: h?.sent ? "outbound" : "inbound",
+        origin: h ? "imported" : (input.origin ?? "email"),
+        ...(h
+          ? {
+              seen: h.seen,
+              starred: h.starred,
+              archivedAt: h.archived ? new Date(h.timestamp) : null,
+            }
+          : {}),
         fromHeader: parsed.fromHeader,
         from: parsed.from,
         toHeader: parsed.toHeader,
@@ -210,9 +274,9 @@ export function createIngestionService(deps: IngestionDeps) {
         bodyHtml: parsed.bodyHtml,
         inReplyTo: parsed.inReplyTo,
         references: parsed.references,
-        auth: parsed.auth,
-        trusted: trust.trusted,
-        trustReasons: trust.reasons,
+        auth: h ? UNKNOWN_SENDER_AUTH : parsed.auth,
+        trusted: !h && trust.trusted,
+        trustReasons: h ? [] : trust.reasons,
         tag: resolution.tag,
         autoSubmitted: parsed.autoSubmitted,
         listId: parsed.listId,
@@ -221,7 +285,7 @@ export function createIngestionService(deps: IngestionDeps) {
         size: input.raw.byteLength,
         attachments,
         sentAt: parsed.sentAt,
-        receivedAt: now,
+        receivedAt: h ? new Date(h.timestamp) : now,
       });
 
       const writtenKeys: string[] = [];
@@ -250,10 +314,10 @@ export function createIngestionService(deps: IngestionDeps) {
           const committed = await deps.messages.findPlacement(
             ctx,
             inbox.id,
-            recipient.routeKey,
+            envelope,
             rfcMessageId,
           );
-          if (committed === null) await deps.blobs.delete(ctx, writtenKeys);
+          if (committed?.id !== message.id) await deps.blobs.delete(ctx, writtenKeys);
         } catch {
           // Unknown commit outcome: preserve blobs for the next retry/sweep.
         }
@@ -261,6 +325,7 @@ export function createIngestionService(deps: IngestionDeps) {
       }
       if (!stored) {
         await deps.blobs.delete(ctx, writtenKeys);
+        if (h) throw invalidArgument("Concurrent import. Retry to verify the original.");
         await deps.events.publish([
           ...events,
           {
@@ -281,6 +346,7 @@ export function createIngestionService(deps: IngestionDeps) {
         return { outcome: "duplicate", rfcMessageId };
       }
 
+      if (h) return { outcome: "stored", message, inbox };
       await deps.waiter.notify(ctx, message);
       await deps.events.publish([
         ...events,

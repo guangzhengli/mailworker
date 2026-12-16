@@ -45,6 +45,7 @@ export const WaitCriteria = {
   },
 
   matches(message: Message, criteria: WaitCriteria): boolean {
+    if (message.origin === "imported") return false;
     if (criteria.inboxId !== undefined && message.inboxId !== criteria.inboxId) return false;
     if (criteria.identityId !== undefined && message.identityId !== criteria.identityId)
       return false;

@@ -387,6 +387,7 @@ export class D1Messages implements MessageRepository {
         and(
           eq(messages.accountId, ctx.accountId),
           eq(messages.direction, "outbound"),
+          sql`${messages.origin} <> 'imported'`,
           eq(messages.fromAddr, from),
           gte(messages.receivedAt, toIsoText(since)),
           sql`EXISTS (SELECT 1 FROM json_each(${messages.toAddrs}) WHERE json_each.value = ${to})`,
