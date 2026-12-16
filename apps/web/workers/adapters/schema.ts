@@ -63,6 +63,7 @@ export const inboxes = sqliteTable(
     /** Tag-stripped and lowercased — the lookup key, not the address as typed. */
     address: text("address").notNull(),
     localPart: text("local_part").notNull(),
+    inboundTargetId: text("inbound_target_id"),
     domain: text("domain").notNull(),
     displayName: text("display_name"),
     /** ephemeral | persistent */

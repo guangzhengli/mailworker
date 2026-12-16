@@ -33,6 +33,7 @@ export interface AccountRepository {
 }
 
 export interface InboxRepository {
+  findInboundTarget?(ctx: Caller, address: EmailAddress): Promise<Inbox | null>;
   findById(ctx: Caller, id: Ulid): Promise<Inbox | null>;
   /** Looked up by the tag-stripped `matchKey`. */
   findByAddress(ctx: Caller, address: EmailAddress): Promise<Inbox | null>;

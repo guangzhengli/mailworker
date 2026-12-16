@@ -101,7 +101,10 @@ export function createIngestionService(deps: IngestionDeps) {
         return { outcome: "unroutable", reason: "unparseable_recipient" };
       }
 
-      const existing = await deps.inboxes.findByAddress(ctx, recipient.matchKey);
+      const existing =
+        !h && input.origin === "email" && deps.inboxes.findInboundTarget
+          ? await deps.inboxes.findInboundTarget(ctx, recipient.matchKey)
+          : await deps.inboxes.findByAddress(ctx, recipient.matchKey);
       if (h && (existing?.kind !== "persistent" || existing.address !== recipient.routeKey)) {
         throw invalidArgument("Select an existing permanent inbox.");
       }

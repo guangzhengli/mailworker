@@ -26,7 +26,19 @@ export class D1Inboxes implements InboxRepository {
     return row === undefined ? null : toInbox(row);
   }
 
+  async findInboundTarget(ctx: Caller, address: EmailAddress): Promise<Inbox | null> {
+    return this.lookup(ctx, address, true);
+  }
+
   async findByAddress(ctx: Caller, address: EmailAddress): Promise<Inbox | null> {
+    return this.lookup(ctx, address, false);
+  }
+
+  private async lookup(
+    ctx: Caller,
+    address: EmailAddress,
+    resolve: boolean,
+  ): Promise<Inbox | null> {
     const [row] = await this.db
       .select()
       .from(inboxes)
@@ -38,7 +50,18 @@ export class D1Inboxes implements InboxRepository {
         ),
       )
       .limit(1);
-    return row === undefined ? null : toInbox(row);
+    if (!row) return null;
+    if (resolve && row.inboundTargetId && row.kind === "persistent") {
+      const target = await this.findById(ctx, row.inboundTargetId as Ulid);
+      if (
+        target &&
+        !target.deletedAt &&
+        target.kind === "persistent" &&
+        target.identityId === row.identityId
+      )
+        return target;
+    }
+    return toInbox(row);
   }
 
   async insert(ctx: Caller, inbox: Inbox): Promise<{ stored: boolean }> {

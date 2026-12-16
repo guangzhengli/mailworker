@@ -225,3 +225,33 @@ it("retains historical sent provenance without creating deliveries", async () =>
   });
   expect(await db.select().from(schema.deliveries)).toHaveLength(0);
 });
+
+it("routes legacy addresses only for SMTP and preserves their original envelope", async () => {
+  const { services, caller } = ctx();
+  const make = (name: string) =>
+    services.mailbox.createInbox(caller, {
+      localPart: name,
+      domain: DOMAIN,
+      kind: "persistent",
+    });
+  const old = await make("legacy");
+  const target = await make("current");
+  await db
+    .update(schema.inboxes)
+    .set({ inboundTargetId: target.id })
+    .where(eq(schema.inboxes.id, old.id));
+  const input = {
+    recipient: old.address,
+    envelopeFrom: "sender@example.org",
+    raw: new TextEncoder().encode("From: sender@example.org\r\nSubject: hello\r\n\r\nbody"),
+  };
+  await expect(
+    services.ingestion.ingest(caller, { ...input, origin: "email" }),
+  ).resolves.toMatchObject({
+    outcome: "stored",
+    message: { inboxId: target.id, envelopeRecipient: old.address },
+  });
+  await expect(
+    services.ingestion.ingest(caller, { ...input, origin: "injected" }),
+  ).resolves.toMatchObject({ outcome: "stored", message: { inboxId: old.id } });
+});
