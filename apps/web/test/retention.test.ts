@@ -195,3 +195,33 @@ describe("retention, against real D1 and R2", () => {
     expect(await db.select().from(schema.dispatchOutbox)).toHaveLength(1);
   });
 });
+
+it("retains historical sent provenance without creating deliveries", async () => {
+  const { services, caller } = ctx();
+  const inbox = await services.mailbox.createInbox(caller, {
+    address: "history@mail.example.com",
+    kind: "persistent",
+  });
+  const result = await services.ingestion.ingest(caller, {
+    recipient: inbox.address,
+    envelopeFrom: "",
+    raw: new TextEncoder().encode(
+      "From: history@mail.example.com\r\nTo: recipient@example.com\r\nSubject: old\r\n\r\noriginal",
+    ),
+    history: {
+      sent: true,
+      seen: true,
+      archived: false,
+      starred: false,
+      timestamp: 946684800000,
+    },
+  });
+  expect(result.outcome).toBe("stored");
+  const [row] = await db.select().from(schema.messages);
+  expect(row).toMatchObject({
+    direction: "outbound",
+    origin: "imported",
+    receivedAt: "2000-01-01T00:00:00.000Z",
+  });
+  expect(await db.select().from(schema.deliveries)).toHaveLength(0);
+});
